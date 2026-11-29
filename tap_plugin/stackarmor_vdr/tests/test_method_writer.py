@@ -348,8 +348,7 @@ class TestBoundaries:
         method = registered_method("stackarmor")
         assert method is not None
         assert (method.evaluator, method.collector) == ("stackarmor_vdr", ("stackarmor_vdr", "stackarmor_eval"))
-        if hasattr(method, "accepts_evidence"):  # the base's v0.3.0 registry (unconditional after the re-pin)
-            assert method.accepts_evidence is False
+        assert method.accepts_evidence is False
         assert collector_registry.get("stackarmor_vdr:stackarmor_eval") is writer.StackarmorEvalCollector
         assert check_declaration(writer.StackarmorEvalCollector).configurable
 

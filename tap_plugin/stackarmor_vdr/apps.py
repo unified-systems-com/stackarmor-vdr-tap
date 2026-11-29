@@ -56,11 +56,9 @@ class StackarmorVdrConfig(TapPluginConfig):
         )
         # A person's evidence never backs a factor of the method's own evaluations: they are its result, re-sent each
         # time it changes, and a person evidences the `max` evaluation the method reads (accepts_evidence=False).
-        import inspect
-
-        options = {"accepts_evidence": False}
-        if "accepts_evidence" not in inspect.signature(register_method).parameters:
-            # Transitional, for a fedramp_20x_vdr working tree that predates the parameter (v0.3.0 requires it);
-            # remove with the re-pin to fedramp_20x_vdr v0.3.0.
-            options = {}
-        register_method(scheme=SCHEME, evaluator=EVALUATOR, collector=(COLLECTOR_SCOPE, COLLECTOR_KEY), **options)
+        register_method(
+            scheme=SCHEME,
+            evaluator=EVALUATOR,
+            collector=(COLLECTOR_SCOPE, COLLECTOR_KEY),
+            accepts_evidence=False,
+        )
