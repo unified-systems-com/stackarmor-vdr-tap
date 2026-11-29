@@ -29,7 +29,7 @@ from tap_grid.gryphon import read_scope
 from tap_grid.models import Entity
 from tap_grid.services import create_edge, create_node, patch_node
 
-from .test_pain_search import FINDING, VULN, C, Estate, _edge, _node
+from .test_pain_search import FINDING, VULN, C, Estate, _edge, _node, _program
 
 PACKAGE = Path(pain.__file__).parents[1]
 SEEDS = (
@@ -94,7 +94,9 @@ def exposure_ids() -> list[str]:
 def second_container(estate: Estate, name: str = "c2") -> Entity:
     host = _node(C + "host", {"stable_id": name, "kind": "container"}, dimensions={"tap.computing.host_type": "assert"})
     _edge(host, "RUNS_IMAGE", estate.image)
-    _edge(host, "RUNS_PROGRAM", estate.program)
+    app = _program(name, "app")  # a program instance is per runner (computing_core's program natural key)
+    _edge(app, "RUNS_PACKAGE", estate.root)
+    _edge(host, "RUNS_PROGRAM", app)
     return host
 
 
@@ -109,6 +111,11 @@ class TestOnePerOpenExposure:
         evaluation = only()
         (exposure,) = vdr.VdrExposure.objects.live()
         assert [getattr(evaluation, f) for f in KEY] == [getattr(exposure, f) for f in KEY]
+        # The program is referenceable (computing_core's program natural key), so the exposure is owned by it.
+        assert exposure.owner_kind == "program"
+        assert json.loads(exposure.owner_ref)["type"] == "computing_core__program"
+        assert json.loads(exposure.container_ref)["type"] == "computing_core__host"
+        assert json.loads(exposure.component_ref)["type"] == "computing_core__package"
         assert (evaluation.scheme, evaluation.evaluator) == ("stackarmor", "stackarmor_vdr")
         assert evaluation.evaluated_at is not None
         assert evaluation.internet_reachable is None  # the method reads reachability, it does not compute it

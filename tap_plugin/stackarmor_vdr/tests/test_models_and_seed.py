@@ -127,7 +127,11 @@ class TestStamp:
     @pytest.mark.spec("req-stackarmor-vdr-stamp-5")
     def test_a_stamp_points_at_a_program_and_not_at_a_host(self) -> None:
         stamp = _node(PROFILE, _stamp())
-        program = _node("computing_core__program", {"program_name": "p"})
+        from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY
+        from tap_plugin.computing_core.references import runner_ref
+
+        runs_on = runner_ref("computing_core__host", {HOST_TYPE_ENTRY: "assert", "stable_id": "h"})
+        program = _node("computing_core__program", {"runs_on": runs_on, "program_name": "p", "path": "", "entry": ""})
         host = _node(
             "computing_core__host",
             {"stable_id": "h", "kind": "container"},

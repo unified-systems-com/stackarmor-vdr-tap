@@ -47,6 +47,16 @@ def _edge(src: Entity, name: str, dst: Entity) -> None:
     create_edge(src, dst, f"{name}__computing_core")
 
 
+def _program(runner: str, name: str) -> Entity:
+    """A program instance run by the `assert` host whose `stable_id` is ``runner``: its identity names its runner
+    (`runs_on`, computing_core's program natural key), so it is referenceable and owns as a program."""
+    from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY
+    from tap_plugin.computing_core.references import runner_ref
+
+    runs_on = runner_ref(C + "host", {HOST_TYPE_ENTRY: "assert", "stable_id": runner})
+    return _node(C + "program", {"runs_on": runs_on, "program_name": name, "path": "", "entry": ""})
+
+
 @pytest.fixture(autouse=True)
 def seeded() -> None:
     for path in SEEDS:
@@ -63,8 +73,6 @@ class Estate:
         self.root = _node(C + "package", {"ecosystem": "pypi", "name": "app", "version": "1.0"})
         self.dep = _node(C + "package", {"ecosystem": "pypi", "name": "lib", "version": "1.0"})
         _edge(self.root, "REQUIRES_PACKAGE", self.dep)
-        self.program = _node(C + "program", {"program_name": "app"})
-        _edge(self.program, "RUNS_PACKAGE", self.root)
         self.image = _node(
             C + "host", {"stable_id": "image", "kind": "container"}, dimensions={"tap.computing.host_type": "assert"}
         )
@@ -76,6 +84,8 @@ class Estate:
             dimensions={"tap.computing.host_type": "assert"},
         )
         _edge(self.container, "RUNS_IMAGE", self.image)
+        self.program = _program("container", "app")
+        _edge(self.program, "RUNS_PACKAGE", self.root)
         _edge(self.container, "RUNS_PROGRAM", self.program)
         self.finding = self.finding_on(self.dep, "f1")
 
@@ -257,7 +267,7 @@ class TestAgencyFlag:
         finding = estate.finding_on(orphan, "f2")
         row = next(r for r in run() if r["finding_id"] == str(finding.pk))
         assert (row["owner_kind"], row["m"], row["multi_agency_source"]) == ("container", 0, "stamp")
-        second = _node(C + "program", {"program_name": "sidecar"})
+        second = _program("container", "sidecar")
         _edge(estate.container, "RUNS_PROGRAM", second)  # a second program that states nothing
         row = next(r for r in run() if r["finding_id"] == str(finding.pk))
         assert (row["m"], row["multi_agency_source"]) == (1, "assumed")
@@ -456,7 +466,9 @@ class TestImpactAndExposure:
         estate = Estate(kev=True)
         second = _node(C + "host", {"stable_id": "c2", "kind": "container"}, dimensions={"tap.computing.host_type": "assert"})
         _edge(second, "RUNS_IMAGE", estate.image)
-        _edge(second, "RUNS_PROGRAM", estate.program)
+        app = _program("c2", "app")  # one program instance per runner
+        _edge(app, "RUNS_PACKAGE", estate.root)
+        _edge(second, "RUNS_PROGRAM", app)
         assert {r["exposure_id"] for r in run()} == {None}  # no exposure yet: nothing is backed, the worst case
         collectors.expose()
         rows = run()
