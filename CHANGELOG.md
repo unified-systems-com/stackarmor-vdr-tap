@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.7.0...v0.7.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* sort the search-role test's imports ([34fc5d5](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/34fc5d5b79228627bf7a7660b51dabb20d3a81f0))
+* the Searches cite the configuration by version and read no history table ([a953f48](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/a953f48eb62cc796d12685c4e535edd54aa5e245))
+* the Searches cite the configuration by version and read no history table ([bc1b004](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/bc1b0041cbc3f872a8e4f8b9a60090facb2bb5cb))
+
 ## [0.7.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.6.0...v0.7.0) (2026-11-29)
 
 
