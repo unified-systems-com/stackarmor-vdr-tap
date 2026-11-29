@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.5.3...v0.6.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* needs TAP >= 0.6.0 and fedramp_20x_vdr >= 0.2.0; a database holding the pre-reset chain must be reloaded.
+
+### Features
+
+* reset to one 0001_baseline at the TAP 0.6.0 floor ([438f400](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/438f4006f39e9e8128579da73957830490caf49d))
+
 ## [0.5.3](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.5.2...v0.5.3) (2026-11-25)
 
 
