@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.7.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.6.0...v0.7.0) (2026-11-29)
+
+
+### Features
+
+* stackarmor writes its result as vdr evaluations of scheme stackarmor ([08665a4](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/08665a485b3a9edd399529c392c019bab1fce25e))
+* stackarmor_eval is configurable, and every evaluation cites and records its configuration ([9a3d718](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/9a3d718c1f8725e282b22d8a8f1c7d35b7ff4e90))
+* stackarmor_eval writes the stackArmor result as vdr evaluations of scheme stackarmor ([3f4e791](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/3f4e79183e41f4e6fa8f2b670c53a914ee063a77))
+
+
+### Bug Fixes
+
+* depend on fedramp_20x_vdr v0.3.0 and computing_core v0.13.0 ([9b99761](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/9b997610c3fa94fe919e8d5df66f4fe7ce42c961))
+* register the stackarmor scheme with accepts_evidence=False directly ([329ecb5](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/329ecb5c463075a10b796d40a55db193303a17f5))
+
+
+### Documentation
+
+* **spec:** stackarmor writes its end result as vdr evaluations of scheme stackarmor ([643dffc](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/643dffcc8468cab5817aad91d00c8de87a879e02))
+
+
+### Miscellaneous Chores
+
+* release 0.7.0 ([9bd1189](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/9bd1189a7dbf83f9a8bd00e0762f50034b4176d6))
+
 ## [0.6.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.5.3...v0.6.0) (2026-11-29)
 
 
