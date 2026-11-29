@@ -24,6 +24,7 @@ from typing import Any
 from tap_plugin.compliance_core.models.compliance_vulnerability import ComplianceVulnerability
 from tap_plugin.fedramp_20x_vdr.deadlines import deadline_hours
 from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors
+from tap_plugin.fedramp_20x_vdr.exposures import open_exposure_rows
 from tap_plugin.fedramp_20x_vdr.levels import exposure_column, reduce_profiles
 from tap_plugin.fedramp_20x_vdr.searches.reach import reach_rows
 
@@ -31,7 +32,7 @@ from tap_grid.grift.subgraph import serialize_edge_full, serialize_edge_lite, se
 from tap_grid.gryphon import read_scope
 from tap_grid.models import Search
 
-from ..exposure import likely_exploitable
+from ..exposure import likely_exploitable_basis
 from ..impact import parse_impact
 from ..models.archetype import Archetype
 from ..models.asset_profile import AssetProfile
@@ -93,6 +94,15 @@ INPUT_SCHEMA: dict[str, Any] = {
 }
 
 _UNSTAMPED = (None, None, None)
+#: What `backed_factors` says of an exposure that has no evaluation, or of a row with no exposure yet: nothing is backed.
+NO_FACTORS: dict[str, Any] = {"likely_exploitable": None, "internet_reachable": None, "pain": None}
+
+#: The names of the method's seeded policy records (`stackarmor_vdr__method_policy`, `req-stackarmor-vdr-policy`), one
+#: per documented default. A row that used a default names it in its provenance, and the method writer cites the record.
+DEFAULT_UNCLASSIFIED = "unclassified_is_high"
+DEFAULT_MISSING_VECTOR = "missing_vector_is_high"
+DEFAULT_AGENCY_FLAG = "unstated_agency_flag_is_one"
+DEFAULT_UNOBSERVED_LEV = "unobserved_is_likely_exploitable"
 
 
 def _with_defaults(inputs: dict[str, Any]) -> dict[str, Any]:
@@ -111,12 +121,13 @@ def _fmt(value: Decimal) -> str:
 
 
 def _stamp_triples(
-    program_ids: list[str], scheme: str, *, db_alias: str
+    program_ids: list[str], scheme: str, *, db_alias: str, cited: dict[str, set[str]] | None = None
 ) -> dict[str, list[tuple[tuple[str | None, ...], tuple[str, ...], int | None]]]:
     """For each program, one `(levels, origins, multi_agency)` per stamp of the scheme.
 
     ``levels`` is the stamp's value per objective (an explicit value, else the highest value of the archetypes it names,
-    else None), and ``origins`` is `explicit`, `archetype` or `none` for each.
+    else None), and ``origins`` is `explicit`, `archetype` or `none` for each. When ``cited`` is given, it receives, per
+    program, the entity ids of the stamps read and of the archetypes they name: what the method writer cites.
     """
     scope = read_scope.DEFAULT_SCOPE
     edges = read_scope.edge_relation(scope, db_alias=db_alias)
@@ -149,6 +160,9 @@ def _stamp_triples(
         if row is None:
             continue  # another scheme, or tombstoned
         named = [archetypes[a] for a in names.get(str(stamp), []) if a in archetypes]
+        if cited is not None:
+            cited.setdefault(str(program), set()).add(str(stamp))
+            cited[str(program)].update(a for a in names.get(str(stamp), []) if a in archetypes)
         from_archetype = reduce_profiles(named) if named else _UNSTAMPED
         levels: list[str | None] = []
         origins: list[str] = []
@@ -167,14 +181,14 @@ def _stamp_triples(
 
 
 def resolve_programs(
-    program_ids: list[str], scheme: str, *, db_alias: str
+    program_ids: list[str], scheme: str, *, db_alias: str, cited: dict[str, set[str]] | None = None
 ) -> dict[str, tuple[tuple[str, str, str], str, bool, int | None]]:
     """`{program: ((cr, ir, ar), profile_source, stamped, multi_agency)}`.
 
     An unstamped program is High and `unclassified`. `multi_agency` is the highest value any of the program's stamps states
     (1 beats 0), or None when no stamp states one.
     """
-    stamps = _stamp_triples(sorted(set(program_ids)), scheme, db_alias=db_alias)
+    stamps = _stamp_triples(sorted(set(program_ids)), scheme, db_alias=db_alias, cited=cited)
     out: dict[str, tuple[tuple[str, str, str], str, bool, int | None]] = {}
     for program in set(program_ids):
         found = stamps.get(program, [])
@@ -212,31 +226,90 @@ def _entity_types(ids: set[str], *, db_alias: str) -> dict[str, str]:
     }
 
 
+def _row_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    return (row.get("finding_id"), row.get("component_id"), row.get("owner_id"), row.get("container_id"))
+
+
+def exposure_ids_of(reach: list[dict[str, Any]], *, entity_id: str | None, db_alias: str) -> dict[tuple[Any, ...], str]:
+    """`{reach row key: exposure id}` for the reach rows that have an open exposure (`req-fedramp-20x-vdr-exposure`).
+
+    A row the exposure collector has not yet kept has none, and reads every backed factor as `None` (the worst case).
+    """
+    if not reach:
+        return {}
+    return {
+        _row_key(x): x["exposure_id"]
+        for x in open_exposure_rows(db_alias, finding_id=entity_id)
+        if x.get("in_reach", True)
+    }
+
+
 def pain_rows(p: dict[str, Any], *, db_alias: str) -> list[dict[str, Any]]:
-    """Every scored row for already-defaulted inputs `p`; the one computation both Search runners share."""
+    """Every scored row for already-defaulted inputs `p`; the one computation both Search runners share.
+
+    The backed factors (the evidence override of LEV, and IRV) are read per exposure from the evaluations of
+    ``evaluation_scheme``; each row carries its ``exposure_id``, null while the exposure collector has not kept it.
+    """
     reach = reach_rows({"entity_id": p["entity_id"]} if p.get("entity_id") else {}, db_alias=db_alias)
+    exposure_of = exposure_ids_of(reach, entity_id=p.get("entity_id"), db_alias=db_alias)
+    exposure_ids = [exposure_of.get(_row_key(r)) for r in reach]
+    backed = backed_factors(sorted({x for x in exposure_ids if x}), scheme=p["evaluation_scheme"], db_alias=db_alias)
+    factors = [backed.get(x, NO_FACTORS) if x else NO_FACTORS for x in exposure_ids]
+    scored = score_rows(reach, p, factors=factors, db_alias=db_alias)
+    out: list[dict[str, Any]] = []
+    for (row, _), exposure_id in zip(scored, exposure_ids, strict=True):
+        row["exposure_id"] = exposure_id
+        out.append(row)
+    return out
+
+
+def score_rows(
+    reach: list[dict[str, Any]], p: dict[str, Any], *, factors: list[dict[str, Any]], db_alias: str
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Score reach-shaped rows under inputs `p`, with each row's backed factors; `(row, provenance)` per row.
+
+    The provenance is what the method writer cites (`req-stackarmor-vdr-method-writer-4`): ``inputs`` (the entity ids of
+    the stamps and archetypes read, and of the vulnerability when it exists), ``defaults`` (the names of the documented
+    defaults the PAIN used), ``lev_basis`` (what decided LEV, `exposure.likely_exploitable_basis`), ``lev_default`` (the
+    default LEV used, if any) and ``irv_backed`` (IRV came from a backed factor and set the EPSS threshold).
+    """
     program_ids = [prog["id"] for row in reach for prog in row["programs"]]
-    resolved = resolve_programs(program_ids, p["scheme"], db_alias=db_alias)
-    vulns = _vulnerabilities([row["vuln_id"] for row in reach], db_alias=db_alias)
-    backed = backed_factors([row["finding_id"] for row in reach], scheme=p["evaluation_scheme"], db_alias=db_alias)
+    cited: dict[str, set[str]] = {}
+    resolved = resolve_programs(program_ids, p["scheme"], db_alias=db_alias, cited=cited)
+    vulns = _vulnerabilities([row["vuln_id"] for row in reach if row.get("vuln_id")], db_alias=db_alias)
     types = _entity_types(
         {x for r in reach for x in (r["owner_id"], r["component_id"], r["container_id"]) if x}, db_alias=db_alias
     )
-    rows: list[dict[str, Any]] = []
-    for r in reach:
-        if r["owner_kind"] == "program":
+    rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for r, backed in zip(reach, factors, strict=True):
+        defaults: set[str] = set()
+        if r["owner_kind"] == "program" and r.get("owner_id") in resolved:
             cr_ir_ar, profile_source, _, stated = resolved[r["owner_id"]]
             stated_all = [stated]
+            involved = [r["owner_id"]]
+            if profile_source == "unclassified":
+                defaults.add(DEFAULT_UNCLASSIFIED)
+        elif r["owner_kind"] == "program":
+            # A program owner the grid no longer names (an exposure the reach dropped): nothing is known, so High.
+            cr_ir_ar, profile_source, stated_all, involved = reduce_profiles([]), "unclassified", [None], []
+            defaults.add(DEFAULT_UNCLASSIFIED)
         else:
             # A container (or an owner the grid could not name) is the reduction of the programs involved.
-            cr_ir_ar = reduce_profiles([resolved[prog["id"]][0] for prog in r["programs"]])
+            involved = [prog["id"] for prog in r["programs"]]
+            cr_ir_ar = reduce_profiles([resolved[prog][0] for prog in involved])
             profile_source = "container"
-            stated_all = [resolved[prog["id"]][3] for prog in r["programs"]] or [None]
+            stated_all = [resolved[prog][3] for prog in involved] or [None]
+            if not involved or any(resolved[prog][1] == "unclassified" for prog in involved):
+                defaults.add(DEFAULT_UNCLASSIFIED)  # no program, or one with no stamp or archetype: High
         # The flag: what the stamps say, the higher value winning; a program that says nothing counts as the input default.
         multi_agency = max(p["multi_agency"] if m is None else m for m in stated_all)
         multi_agency_source = "stamp" if all(m is not None for m in stated_all) else "assumed"
-        vuln = vulns.get(r["vuln_id"])
+        if multi_agency_source == "assumed":
+            defaults.add(DEFAULT_AGENCY_FLAG)
+        vuln = vulns.get(r["vuln_id"]) if r.get("vuln_id") else None
         impact = parse_impact(getattr(vuln, "cvss_vector", None), getattr(vuln, "cvss_version", None))
+        if impact.source == "assumed":
+            defaults.add(DEFAULT_MISSING_VECTOR)
         result = score(
             impact.vector,
             cr_ir_ar,
@@ -247,57 +320,64 @@ def pain_rows(p: dict[str, Any], *, db_alias: str) -> list[dict[str, Any]]:
             u2=p["u2"],
             theta3=p["theta3"],
         )
-        factors = backed[r["finding_id"]]
-        irv = factors["internet_reachable"] is not False
-        lev = likely_exploitable(
-            factors["likely_exploitable"],
+        irv = backed["internet_reachable"] is not False
+        lev, lev_basis = likely_exploitable_basis(
+            backed["likely_exploitable"],
             getattr(vuln, "kev", None),
             getattr(vuln, "epss_score", None),
             internet_reachable=irv,
             epss_irv=p["epss_irv"],
             epss_non_irv=p["epss_non_irv"],
         )
-        column = exposure_column(lev, factors["internet_reachable"])
-        rows.append(
-            {
-                "finding_id": r["finding_id"],
-                "vuln_id": r["vuln_id"],
-                "cve": getattr(vuln, "vuln_id", None),
-                "component": r["component"],
-                "component_type": types.get(r["component_id"]),
-                "owner_type": types.get(r["owner_id"]),
-                "container_type": types.get(r["container_id"]) if r["container_id"] else None,
-                "component_id": r["component_id"],
-                "container_id": r["container_id"],
-                "container": r["container"],
-                "owner_kind": r["owner_kind"],
-                "owner_id": r["owner_id"],
-                "owner": r["owner"],
-                "scheme": p["scheme"],
-                "profile_source": profile_source,
-                "impact_source": impact.source,
-                "c": impact.c,
-                "i": impact.i,
-                "a": impact.a,
-                "subsequent": list(impact.subsequent) if impact.subsequent else None,
-                "cr": cr_ir_ar[0],
-                "ir": cr_ir_ar[1],
-                "ar": cr_ir_ar[2],
-                "u": _fmt(result.u),
-                "s": _fmt(result.s),
-                "word": result.word,
-                "m": multi_agency,
-                "multi_agency_source": multi_agency_source,
-                "pain": result.pain,
-                "pain_rank": int(result.pain[1:]),
-                "lev": lev,
-                "irv": irv,
-                "column": column,
-                "fedramp_class": p["fedramp_class"],
-                "uncapped": True,  # the intended-use ceiling is not applied (`req-stackarmor-vdr-search-15`)
-                "deadline_hours": deadline_hours(p["fedramp_class"], result.pain, column, db_alias=db_alias),
-            }
-        )
+        column = exposure_column(lev, backed["internet_reachable"])
+        inputs = {x for prog in involved for x in cited.get(prog, ())}
+        row = {
+            "finding_id": r["finding_id"],
+            "vuln_id": r["vuln_id"],
+            "cve": getattr(vuln, "vuln_id", None),
+            "component": r["component"],
+            "component_type": types.get(r["component_id"]),
+            "owner_type": types.get(r["owner_id"]),
+            "container_type": types.get(r["container_id"]) if r["container_id"] else None,
+            "component_id": r["component_id"],
+            "container_id": r["container_id"],
+            "container": r["container"],
+            "owner_kind": r["owner_kind"],
+            "owner_id": r["owner_id"],
+            "owner": r["owner"],
+            "scheme": p["scheme"],
+            "profile_source": profile_source,
+            "impact_source": impact.source,
+            "c": impact.c,
+            "i": impact.i,
+            "a": impact.a,
+            "subsequent": list(impact.subsequent) if impact.subsequent else None,
+            "cr": cr_ir_ar[0],
+            "ir": cr_ir_ar[1],
+            "ar": cr_ir_ar[2],
+            "u": _fmt(result.u),
+            "s": _fmt(result.s),
+            "word": result.word,
+            "m": multi_agency,
+            "multi_agency_source": multi_agency_source,
+            "pain": result.pain,
+            "pain_rank": int(result.pain[1:]),
+            "lev": lev,
+            "irv": irv,
+            "column": column,
+            "fedramp_class": p["fedramp_class"],
+            "uncapped": True,  # the intended-use ceiling is not applied (`req-stackarmor-vdr-search-15`)
+            "deadline_hours": deadline_hours(p["fedramp_class"], result.pain, column, db_alias=db_alias),
+        }
+        provenance = {
+            "inputs": inputs,
+            "vuln": str(vuln.entity_id) if vuln is not None else None,
+            "defaults": defaults,
+            "lev_basis": lev_basis,
+            "lev_default": DEFAULT_UNOBSERVED_LEV if lev_basis == "unobserved" else None,
+            "irv_backed": backed["internet_reachable"] is not None,
+        }
+        rows.append((row, provenance))
     return rows
 
 

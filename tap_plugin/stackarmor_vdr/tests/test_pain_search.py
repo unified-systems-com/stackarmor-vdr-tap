@@ -433,18 +433,43 @@ class TestImpactAndExposure:
     @pytest.mark.spec("req-stackarmor-vdr-exposure-4")
     @pytest.mark.parametrize("backed", [True, False])
     def test_an_evidenced_factor_overrides_kev_and_epss_for_the_evaluation_scheme(
-        self, backed: bool, monkeypatch: pytest.MonkeyPatch
+        self, backed: bool, monkeypatch: pytest.MonkeyPatch, collectors: Any
     ) -> None:
         Estate(kev=not backed, epss=0.0 if backed else 0.99).stamp(archetype="app_tier")
+        collectors.expose()  # backed factors are read per exposure (`search-16`)
         seen: dict[str, Any] = {}
 
-        def fake(ids: Any, *, scheme: str, db_alias: str) -> dict[str, dict[str, bool | None]]:
-            seen["scheme"] = scheme
-            return {str(i): {"likely_exploitable": backed, "internet_reachable": None} for i in ids}
+        def fake(ids: Any, *, scheme: str, db_alias: str) -> dict[str, dict[str, Any]]:
+            seen["scheme"], seen["ids"] = scheme, list(ids)
+            return {str(i): {"likely_exploitable": backed, "internet_reachable": None, "pain": None} for i in ids}
 
         monkeypatch.setattr(pain, "backed_factors", fake)
-        assert one(evaluation_scheme="algo2")["lev"] is backed
+        row = one(evaluation_scheme="algo2")
+        assert row["lev"] is backed
         assert seen["scheme"] == "algo2"
+        assert seen["ids"] == [row["exposure_id"]]
+
+    @pytest.mark.spec("req-stackarmor-vdr-search-16")
+    def test_factors_are_read_per_exposure_and_a_row_without_one_reads_unbacked(
+        self, monkeypatch: pytest.MonkeyPatch, collectors: Any
+    ) -> None:
+        estate = Estate(kev=True)
+        second = _node(C + "host", {"stable_id": "c2", "kind": "container"}, dimensions={"tap.computing.host_type": "assert"})
+        _edge(second, "RUNS_IMAGE", estate.image)
+        _edge(second, "RUNS_PROGRAM", estate.program)
+        assert {r["exposure_id"] for r in run()} == {None}  # no exposure yet: nothing is backed, the worst case
+        collectors.expose()
+        rows = run()
+        ids = [r["exposure_id"] for r in rows]
+        assert len(rows) == 2 and None not in ids and len(set(ids)) == 2  # one exposure per container
+
+        def fake(wanted: Any, *, scheme: str, db_alias: str) -> dict[str, dict[str, Any]]:
+            # Only the first container's exposure carries an evidence-backed `likely_exploitable` false.
+            return {str(i): {"likely_exploitable": False if i == ids[0] else None, "internet_reachable": None, "pain": None} for i in wanted}
+
+        monkeypatch.setattr(pain, "backed_factors", fake)
+        lev = {r["exposure_id"]: r["lev"] for r in run()}
+        assert lev == {ids[0]: False, ids[1]: True}
 
 
 class TestAssets:

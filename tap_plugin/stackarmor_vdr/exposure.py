@@ -20,13 +20,34 @@ def likely_exploitable(
     epss_irv: float | Decimal,
     epss_non_irv: float | Decimal,
 ) -> bool:
+    return likely_exploitable_basis(
+        backed, kev, epss, internet_reachable=internet_reachable, epss_irv=epss_irv, epss_non_irv=epss_non_irv
+    )[0]
+
+
+def likely_exploitable_basis(
+    backed: bool | None,
+    kev: bool | None,
+    epss: float | Decimal | None,
+    *,
+    internet_reachable: bool,
+    epss_irv: float | Decimal,
+    epss_non_irv: float | Decimal,
+) -> tuple[bool, str]:
+    """LEV and what decided it: `evidence` (a backed factor), `kev`, `epss` (at or above the threshold), `unobserved`
+    (KEV or EPSS has no reading, the method's default) or `observed` (both read, both say no).
+
+    The method writer cites the input the basis names (`req-stackarmor-vdr-method-writer-4`).
+    """
     if backed is not None:
-        return backed
+        return backed, "evidence"
     if kev is True:
-        return True
+        return True, "kev"
     if epss is not None:
         threshold = Decimal(str(epss_irv if internet_reachable else epss_non_irv))
         if Decimal(str(epss)) >= threshold:
-            return True
+            return True, "epss"
     # Neither reading says likely: false only when both were observed and both say no.
-    return kev is None or epss is None
+    if kev is None or epss is None:
+        return True, "unobserved"
+    return False, "observed"

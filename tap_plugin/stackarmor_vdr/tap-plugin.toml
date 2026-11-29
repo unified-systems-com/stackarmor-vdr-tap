@@ -6,7 +6,7 @@ name = "StackArmor VDR"
 description = "The stackArmor deterministic, CVSS-environmental PAIN method for FedRAMP VDR: a finding's N-level and deadline from its CVSS impact, its asset's requirements and its exposure."
 
 depends_on = [
-    { slug = "fedramp_20x_vdr", note = "import dependency: the Searches import reach_rows, reduce_profiles, exposure_column, backed_factors and deadline_hours, and read VdrEvaluation and VdrTimeframe rows through them. First shipped together in v0.1.2." },
+    { slug = "fedramp_20x_vdr", note = "import dependency: the Searches import reach_rows, reduce_profiles, exposure_column, backed_factors and deadline_hours; the method writer imports open_exposure_rows, evaluation_key and register_method and writes vdr_evaluation nodes with EVALUATES_EXPOSURE and CITES_METHOD_INPUT edges. The per-exposure method contract first ships in v0.3.0." },
     { slug = "computing_core", note = "vocabulary dependency: PROFILES_PROGRAM targets computing_core__program and stackarmor-assets follows RUNS_PROGRAM. v0.10.2 is the floor of the base's reach." },
     { slug = "compliance_core", note = "import dependency: the Searches read compliance_core vulnerability facts (CVSS vector, KEV, EPSS) from compliance_vulnerability nodes. v0.8.7 is the floor of the base." },
 ]
@@ -20,6 +20,8 @@ status = "compatible"
 [models]
 stackarmor_vdr__asset_profile = "tap_plugin.stackarmor_vdr.models.asset_profile.AssetProfile"
 stackarmor_vdr__archetype = "tap_plugin.stackarmor_vdr.models.archetype.Archetype"
+# The method's documented defaults, as records an evaluation cites (req-stackarmor-vdr-policy).
+stackarmor_vdr__method_policy = "tap_plugin.stackarmor_vdr.models.method_policy.MethodPolicy"
 
 [edges]
 PROFILES_PROGRAM__stackarmor_vdr = "edges/PROFILES_PROGRAM__stackarmor_vdr.edge.json"
@@ -27,6 +29,9 @@ USES_ARCHETYPE__stackarmor_vdr = "edges/USES_ARCHETYPE__stackarmor_vdr.edge.json
 
 [grift]
 archetypes = "grift/archetypes.grift.json"
+method_policy = "grift/method-policy.grift.json"
+# The method writer's one not-configurable run configuration; an instance's schedule targets it.
+run_configuration = "grift/run-configuration.grift.json"
 
 # Module Search runners (req-stackarmor-vdr-search-7).
 [searches]

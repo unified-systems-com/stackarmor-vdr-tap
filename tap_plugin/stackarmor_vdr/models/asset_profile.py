@@ -43,7 +43,13 @@ class AssetProfile(BaseModel):
             "edges": [{"type": "USES_ARCHETYPE__stackarmor_vdr"}],
         },
     ]
-    INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
+    INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
+        # The method writer cites what it read (req-stackarmor-vdr-method-writer-4).
+        {
+            "nodes": [{"type": "fedramp_20x_vdr__vdr_evaluation"}],
+            "edges": [{"type": "CITES_METHOD_INPUT__fedramp_20x_vdr"}],
+        },
+    ]
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "source": {"type": "string", "minLength": 1, "maxLength": 128},

@@ -1,0 +1,67 @@
+{
+  "metadata": {
+    "grift_version": "1",
+    "spine_version": 2,
+    "type_versions": {
+      "CONFIGURES": 1,
+      "batch": 2,
+      "collector": 2,
+      "run_configuration": 1
+    }
+  },
+  "_reserved": {},
+  "batches": [
+    {
+      "batch_entity": {
+        "entity_id": "01a22833-e31c-76ac-95a7-2891315f846f",
+        "entity_type": "batch",
+        "name": "stackarmor_vdr run configurations v0",
+        "dimensions": {}
+      },
+      "batch_node": {
+        "source": "tap_plugin.stackarmor_vdr.grift.run-configuration",
+        "name": "stackarmor_vdr run configurations v0",
+        "description": "The plugin's not-configurable run configuration for its one collector, stackarmor_eval (req-tap-cares-runconfig-not-configurable-1): no settings and no secret; the method's parameters are its governed defaults. Schedules target this, not the collector (req-tap-cares-runconfig-selection-1)."
+      },
+      "nodes": [
+        {
+          "entity": {
+            "entity_id": "01a22833-e31c-76ac-95a7-28922a66eb8d",
+            "entity_type": "run_configuration",
+            "name": "StackArmor VDR Evaluations",
+            "dimensions": {
+              "tap_cares": "run_configuration"
+            }
+          },
+          "node": {
+            "name": "StackArmor VDR Evaluations",
+            "description": "The stackarmor_eval collector's only configuration; it has nothing to configure.",
+            "configurability": "not_configurable",
+            "settings": {},
+            "seeded_by": "plugin:stackarmor_vdr"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "entity": {
+            "entity_id": "01a22833-e31c-76ac-95a7-28931f3db9e6",
+            "entity_type": "edge",
+            "dimensions": {}
+          },
+          "edge": {
+            "edge_type": "CONFIGURES",
+            "properties": {},
+            "from_entity_id": "01a22833-e31c-76ac-95a7-28922a66eb8d",
+            "to_key": {
+              "entity_type": "collector",
+              "key": {
+                "collector_registry": "stackarmor_vdr:stackarmor_eval"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
