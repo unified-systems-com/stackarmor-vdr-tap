@@ -191,6 +191,9 @@ class TestSearchDefaults:
         assert (row["m"], row["pain"], row["fedramp_class"]) == (0, "N3", "b")
         assert out["info"]["parameters"]["source"] == "run_configuration"
         assert out["info"]["parameters"]["id"] == str(collectors.configuration.entity_id)
+        # The configuration is cited by its version; no history table is read (a page's Search must not touch one).
+        assert set(out["info"]["parameters"]) == {"source", "id", "version"}
+        assert isinstance(out["info"]["parameters"]["version"], int)
         assert "memo_defaults" not in out["warnings"]
         (row,) = search(multi_agency=1)["rows"]
         assert (row["m"], row["pain"], row["fedramp_class"]) == (1, "N4", "b")  # the explicit input wins
@@ -233,3 +236,69 @@ class TestSearchDefaults:
         for out in (summary, assets):
             assert out["info"]["parameters"]["source"] == "memo" and out["warnings"]["memo_defaults"]
 
+
+
+class TestSearchRole:
+    """The Searches run as the least-privilege search role (`req-grid-search-readonly-role`), which is granted no
+    history table. A page's Search reaches the configuration preset through `configured_parameters`, so it must cite the
+    configuration by version and never read its history: under the role that read is a permission error."""
+
+    @staticmethod
+    def _as_search_role(run: Any) -> Any:
+        from django.conf import settings as django_settings
+        from django.db import connections
+
+        from tap_grid.search_role import provision_search_role, search_role_name
+
+        conn = connections["default"]
+        # The role exactly as boot provisions it: its default grant set, nothing added for this test.
+        provision_search_role(
+            conn,
+            password=django_settings.SEARCH_READONLY_PASSWORD,
+            database=conn.settings_dict["NAME"],
+            gucs=django_settings.SEARCH_ROLE_GUCS,
+        )
+        try:
+            with conn.cursor() as cur:
+                cur.execute(f'SET ROLE "{search_role_name()}"')
+            return run()
+        finally:
+            with conn.cursor() as cur:
+                cur.execute("RESET ROLE")
+            conn.close()
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-4")
+    def test_the_role_is_not_granted_the_configuration_history(self) -> None:
+        from tap_cares.models import RunConfiguration
+
+        from tap_grid.search_role import search_role_grant_tables
+
+        assert RunConfiguration.history.model._meta.db_table not in search_role_grant_tables()
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-4")
+    def test_every_runner_reads_a_configuration_preset_as_the_search_role(self, collectors: Any) -> None:
+        from tap_plugin.stackarmor_vdr.searches.finding import stackarmor_finding
+
+        Estate(kev=True).stamp(archetype="app_tier")
+        collectors.reconfigure(collectors.configuration, settings(multi_agency=0, fedramp_class="b"))
+        configuration = str(collectors.configuration.entity_id)
+
+        def run() -> dict[str, Any]:
+            out = {
+                "pain": search(),
+                "summary": pain.stackarmor_summary(None, {}, db_alias="default"),  # type: ignore[arg-type]
+                "assets": pain.stackarmor_assets(None, {}, db_alias="default"),  # type: ignore[arg-type]
+            }
+            (row,) = out["pain"]["rows"]
+            keys = {k: row[k] for k in ("finding_id", "component_id", "owner_id")}
+            out["finding"] = stackarmor_finding(None, keys, db_alias="default")  # type: ignore[arg-type]
+            return out
+
+        results = self._as_search_role(run)
+        (row,) = results["pain"]["rows"]
+        assert (row["m"], row["pain"], row["fedramp_class"]) == (0, "N3", "b")  # the preset, not the memo
+        for name, out in results.items():
+            assert out["info"]["parameters"]["source"] == "run_configuration", name
+            assert out["info"]["parameters"]["id"] == configuration, name
+            assert set(out["info"]["parameters"]) == {"source", "id", "version"}, name
+            assert "memo_defaults" not in out["warnings"], name

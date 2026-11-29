@@ -139,8 +139,8 @@ def configured_parameters(run_configuration_id: str | None = None, *, db_alias: 
 
     The settings of the method writer's run configuration (the one named, or the only one), so a page agrees with the
     stored evaluations; else the memo's defaults. Never raises for want of a configuration: ``source`` says which
-    (`run_configuration` or `memo`), ``warning`` why the memo's were used, and the configuration's ``id``,
-    ``version`` and ``history_id`` are carried when one was used.
+    (`run_configuration` or `memo`), ``warning`` why the memo's were used, and the configuration's ``id`` and
+    ``version`` are carried when one was used: the version names the revision, so no history table is read.
     """
     from tap_cares.models import Collector, RunConfiguration
 
@@ -183,14 +183,6 @@ def configured_parameters(run_configuration_id: str | None = None, *, db_alias: 
         validate_policy(values)
     except (PolicyError, KeyError, TypeError, ValueError) as exc:
         return {**fallback, "warning": f"run configuration {chosen.entity_id} cannot be used ({exc})"}
-    history = (
-        type(chosen)
-        .history.using(db_alias)
-        .filter(entity_id=chosen.entity_id)
-        .order_by("-history_id")
-        .values_list("history_id", flat=True)
-        .first()
-    )
     version = (
         read_scope.node_relation(scope, None, db_alias=db_alias)
         .filter(pk=chosen.entity_id)
@@ -202,7 +194,6 @@ def configured_parameters(run_configuration_id: str | None = None, *, db_alias: 
         "values": values,
         "id": str(chosen.entity_id),
         "version": version,
-        "history_id": history,
     }
 
 
