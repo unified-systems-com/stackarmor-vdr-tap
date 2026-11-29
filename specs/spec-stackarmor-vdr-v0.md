@@ -9,7 +9,7 @@ FedRAMP publishes the PAIN levels N1 to N5 and the remediation matrix, and not a
 | Slug | `stackarmor_vdr` |
 | Display name | `StackArmor VDR` |
 | Description | The stackArmor deterministic, CVSS-environmental PAIN method for FedRAMP VDR: a finding's N-level and deadline from its CVSS impact, its asset's requirements and its exposure. |
-| Kind | Leaf plugin. It consumes `fedramp_20x_vdr` (the finding reach, the PAIN levels and the timeframe rows), `computing_core` (the program a stamp describes) and `compliance_core` (vulnerability facts), and is consumed by the pages and products that show vulnerability posture. |
+| Kind | Method plugin. It consumes `fedramp_20x_vdr` (the exposures, the finding reach, the PAIN levels and the timeframe rows), `computing_core` (the program a stamp describes) and `compliance_core` (vulnerability facts), writes its end result into `fedramp_20x_vdr` as the evaluations of scheme `stackarmor`, and is consumed by the pages, products and emitters that show or send vulnerability posture (`regscale`). |
 
 The display name omits the `TAP` prefix by the owner's choice (George, 2026-10-21).
 
@@ -25,7 +25,9 @@ FedRAMP publishes PAIN's vocabulary (N1 to N5) and the remediation matrix, and n
 
 The plugin follows the same stair-step as its base: it starts from the worst case and lowers a value only on evidence. A missing CVSS vector scores High, an unclassified asset is High on all three objectives, and the affected-agency flag defaults to 1. Each such assumption is named in the row, so a reader can tell an evidenced derivation from the conservative compatibility result.
 
-What the plugin deliberately does not do: it stores no PAIN (the evaluation's `pain` field stays refused in the base), it does not decide which asset a finding belongs to (the base's reach does), it does not compute internet reachability, it adds nothing to any node or edge that describes the system (a program's profile is a separate stamp node that points at the program, ruled by George, 2026-10-21), and it implements none of the memo's optional extensions in this version (the Backlog rows).
+**The end result lands in the base's shape.** `fedramp_20x_vdr` is the normalized result layer for VDR methods, as `compliance_core` is for scanners: it mints one `vdr_exposure` per reach row (one finding on one component in one container under one owner, never collapsed per finding), and every method writes its end result as a `vdr_evaluation` of each open exposure under its own scheme. This plugin is the method meant for use, scheme `stackarmor` (ruled by George, 2026-11-29). Its house format (the stamps, the archetypes, the weights and thresholds, the policy records stating its defaults, and its Searches with every intermediate) stays here; only the end result, the PAIN level and LEV with a short rationale, is written there, by one collector, the method writer (`req-stackarmor-vdr-method-writer`), and each value cites the records it was computed from. Until 2026-11-29 the plugin stored nothing (`req-stackarmor-vdr-search-5`); the Searches still store nothing and are the house views.
+
+What the plugin deliberately does not do: it does not decide which asset a finding belongs to or which exposures exist (the base's reach and exposure collector do), it does not compute internet reachability, it adds nothing to any node or edge that describes the system (a program's profile is a separate stamp node that points at the program, ruled by George, 2026-10-21), and it implements none of the memo's optional extensions in this version (the Backlog rows).
 
 Three states. A value the plugin cannot know is reported as assumed, never as the favourable answer; an absent EPSS or KEV reading makes a finding likely exploitable, not safe.
 
@@ -49,7 +51,10 @@ Three states. A value the plugin cannot know is reported as assumed, never as th
 | req-stackarmor-vdr-exposure | [Likely Exploitable](#likely-exploitable) | Implemented | LEV from KEV and EPSS thresholds that depend on reachability. |
 | req-stackarmor-vdr-stamp | [Asset Profile Stamp](#asset-profile-stamp) | Implemented | The `asset_profile` node, a stamp holding an explicit CR, IR and AR or pointing at an archetype, with its rationale, and the `PROFILES_PROGRAM` edge to the program it describes. |
 | req-stackarmor-vdr-archetypes | [Archetype Catalog](#archetype-catalog) | Implemented | The `archetype` node, one per archetype carrying its CR, IR and AR, the sixteen memo entries seeded as data, and the `USES_ARCHETYPE` edge a stamp uses to name one. |
-| req-stackarmor-vdr-search | [The PAIN Search](#the-pain-search) | Implemented | The `stackarmor-pain` and `stackarmor-assets` `module` Search runners, which read the stamps, reduce them with the base and score. |
+| req-stackarmor-vdr-search | [The PAIN Search](#the-pain-search) | Implemented | The `stackarmor-pain` and `stackarmor-assets` `module` Search runners, which read the stamps, reduce them with the base and score. The house views; they store nothing. Backed factors are read per exposure from 2026-11-29. |
+| req-stackarmor-vdr-method-writer | [The Method Writer](#the-method-writer) | In Development | The `stackarmor_eval` collector: the stackArmor end result of every open exposure as a `vdr_evaluation` of scheme `stackarmor`, each value backed by `CITES_METHOD_INPUT`, re-sent only when it changes; and the registration of the scheme. Waits on `fedramp_20x_vdr` v0.3.0 for its pin. |
+| req-stackarmor-vdr-config | [Method Configuration](#method-configuration) | In Development | The method writer is configurable: its settings are the governed parameters, it computes with them, cites and records the configuration on every evaluation, and the Searches default to them. Q145a and Q145b, approved by George 2026-11-29. |
+| req-stackarmor-vdr-policy | [Method Policy](#method-policy) | In Development | The `method_policy` node: one seeded record per documented default of the method, which a value resting on that default cites. |
 | req-stackarmor-vdr-summary | [Summary Counts](#summary-counts) | Implemented | The `stackarmor-summary` `module` Search runner: counts of the `stackarmor-pain` rows by PAIN level and by what was assumed, for charts and cards. |
 | req-stackarmor-vdr-trace | [Trace](#trace) | Implemented | The `stackarmor-trace` `module` Search runner: the objects behind one finding's score (finding, vulnerability, component, owner, programs, stamps, archetypes) as a graph, for a graph panel. |
 | req-stackarmor-vdr-panel-prose | [The Prose Panel](#the-prose-panel) | Implemented | The `stackarmor_prose` panel type: styled prose from config text, as plain paragraphs, a magazine-style method or a numbered stepper, themed from the palette tokens, text always escaped. |
@@ -116,7 +121,7 @@ Status: `Implemented`
 
 #### Implementation
 
-Likely exploitable (LEV) is, in order: the evaluation's `likely_exploitable` factor when it is evidence-backed (true or false); otherwise true when the vulnerability's `kev` is true, or its `epss_score` is at or above 0.20 for an internet-reachable row or 0.55 for a row that is not, and true when `kev` and `epss_score` are both unobserved. An evaluation factor is evidence-backed under the base's rule (an evidence edge, the finding citing the evidence, `evaluator` and `evaluated_at` set); a null or unsupported factor does not override, so the default stays the computed value. The evaluation read is the one whose scheme equals the Search input `evaluation_scheme` (default `max`). Ruled by George, 2026-10-21: an evidenced evaluation overrides KEV and EPSS. Internet reachability is the base's: read from the finding's evaluation, true unless an evidence-backed false. The column and the deadline come from the base's exposure-column and deadline functions. The ephemeral-workload exclusion needs a flag no node carries and is Backlog (`req-stackarmor-vdr-agencies`); until then no workload is ephemeral.
+Likely exploitable (LEV) is, in order: the evaluation's `likely_exploitable` factor when it is evidence-backed (true or false), read for the row's exposure; otherwise true when the vulnerability's `kev` is true, or its `epss_score` is at or above 0.20 for an internet-reachable row or 0.55 for a row that is not, and true when `kev` and `epss_score` are both unobserved. An evaluation factor is evidence-backed under the base's rule (an evidence edge, the finding citing the evidence, `evaluator` and `evaluated_at` set); a null or unsupported factor does not override, so the default stays the computed value. The evaluation read is the one whose scheme equals the Search input `evaluation_scheme` (default `max`), the scheme a person attaches evidence to; the method never reads its own `stackarmor` evaluations as an input, so its result cannot feed itself. Ruled by George, 2026-10-21: an evidenced evaluation overrides KEV and EPSS. Internet reachability is the base's: read from the exposure's evaluation of that scheme, true unless an evidence-backed false. Backed factors are per exposure (`backed_factors(exposure_ids, ...)`, from 2026-11-29); a reach row that has no exposure yet reads every factor as unbacked, the worst case. The basis that decided LEV (`evidence`, `kev`, `epss`, `unobserved` or `observed`) is what the method writer cites. The column and the deadline come from the base's exposure-column and deadline functions. The ephemeral-workload exclusion needs a flag no node carries and is Backlog (`req-stackarmor-vdr-agencies`); until then no workload is ephemeral.
 
 #### Acceptance Criteria
 
@@ -231,13 +236,13 @@ Status: `Implemented`
 
 Two `module` Search runners in `tap_plugin/stackarmor_vdr/searches/`, under the read rules of `tap_grid.gryphon.read_scope`. They return rows and write nothing; the Search nodes that point at them are the instance's.
 
-**`stackarmor-pain`** imports the base's `reach_rows`. For each reach row it reads the stamp of each program involved by following `PROFILES_PROGRAM`, filtered by `scheme`, resolves each program's profile per objective (an explicit value, else the value of the archetype its stamp names through `USES_ARCHETYPE`, else High), reduces the programs with the base's `reduce_profiles`, then computes the impact, the score, the exposure and the deadline. A program with no stamp counts as unclassified, High on all three. One row per finding per owner per container. Inputs, all with defaults: the weights, the three thresholds, both EPSS thresholds, `multi_agency` (default 1), `fedramp_class` (default `d`), `scheme` (default `stackarmor`), `evaluation_scheme` (default `max`).
+**`stackarmor-pain`** imports the base's `reach_rows`. For each reach row it finds the row's open exposure (`open_exposure_rows`, matched on finding, component, owner and container), reads the stamp of each program involved by following `PROFILES_PROGRAM`, filtered by `scheme`, resolves each program's profile per objective (an explicit value, else the value of the archetype its stamp names through `USES_ARCHETYPE`, else High), reduces the programs with the base's `reduce_profiles`, then computes the impact, the score, the exposure and the deadline. A program with no stamp counts as unclassified, High on all three. One row per finding per owner per container. Inputs, all with defaults: the weights, the three thresholds, both EPSS thresholds, `multi_agency` (default 1), `fedramp_class` (default `d`), `scheme` (default `stackarmor`), `evaluation_scheme` (default `max`). The governed ones default to the method writer's configuration when one is found, else to these memo values (`req-stackarmor-vdr-config-4`); `run_configuration_id` names the configuration when there are several.
 
 **`stackarmor-assets`** returns one row for each node with `RUNS_PROGRAM` edges (a host, a container, an instance): the per-objective maximum of its programs' resolved profiles, reduced with the base, the program count and the classified count. It is computed on read and nothing is stamped on the asset (ruled by George, 2026-10-20).
 
 **`profile_source`.** `container` for a row owned by a container (its profile is the reduction of its programs). For a program owner: `override` when every objective came from an explicit value, `archetype` when an objective came from an archetype node and none was unclassified, `unclassified` when any objective fell to High for want of a stamp or an archetype.
 
-**The row.** `finding_id`, `vuln_id` (the vulnerability node's entity id), `cve` (its own id, such as the CVE number; null when the node is missing), `component`, `component_id`, `component_type`, `owner_type` and `container_type` (the entity types of the component, owner and container, so a page can link each to its viewer),  `container_id`, `container` (the container in which the owner owns the package; a package node is shared by every host that installs it, so a program-owned row still names its container), `owner_kind`, `owner_id`, `owner`, `scheme`, `profile_source`, `impact_source`, `c`, `i`, `a`, `cr`, `ir`, `ar`, `u`, `s` (decimal strings), `word`, `m`, `multi_agency_source`, `pain`, `pain_rank` (the level as a number 1 to 5, so a chart can plot it), `lev`, `irv`, `column`, `fedramp_class`, `deadline_hours`. Every input of the derivation is in the row, which is the audit trail the memo asks for.
+**The row.** `finding_id`, `exposure_id` (the row's open `vdr_exposure`, null while the exposure collector has not kept it), `vuln_id` (the vulnerability node's entity id), `cve` (its own id, such as the CVE number; null when the node is missing), `component`, `component_id`, `component_type`, `owner_type` and `container_type` (the entity types of the component, owner and container, so a page can link each to its viewer),  `container_id`, `container` (the container in which the owner owns the package; a package node is shared by every host that installs it, so a program-owned row still names its container), `owner_kind`, `owner_id`, `owner`, `scheme`, `profile_source`, `impact_source`, `c`, `i`, `a`, `cr`, `ir`, `ar`, `u`, `s` (decimal strings), `word`, `m`, `multi_agency_source`, `pain`, `pain_rank` (the level as a number 1 to 5, so a chart can plot it), `lev`, `irv`, `column`, `fedramp_class`, `deadline_hours`. Every input of the derivation is in the row, which is the audit trail the memo asks for.
 
 **The affected-agency flag.** A program's `m` is the highest `multi_agency` value its stamps state (`req-stackarmor-vdr-stamp-9`); a program that states none uses the Search input `multi_agency`, default 1, the worst case. A container-owned row takes the highest `m` over the programs involved, each counted at the input default when it states none. `multi_agency_source` is `stamp` when every program involved stated its flag, else `assumed`. A flag from governed hierarchical metadata is Backlog.
 
@@ -251,15 +256,141 @@ Two `module` Search runners in `tap_plugin/stackarmor_vdr/searches/`, under the 
 | req-stackarmor-vdr-search-2 | Derivation In The Row | Implemented | Every row carries every input and intermediate listed under "The row", so a reviewer can redo it by hand. | |
 | req-stackarmor-vdr-search-3 | Parameters Are Search Defaults | Implemented | The weights, thresholds, EPSS thresholds and scheme are declared in the runner's input schema with defaults, and no constant in code duplicates one. The catalog is the archetype nodes (`req-stackarmor-vdr-archetypes-2`). | |
 | req-stackarmor-vdr-search-4 | Agencies Assumed Visibly | Implemented | `m` is the stamp's `multi_agency` when the program states one, else the input `multi_agency` (default 1), and every row carries `multi_agency_source` (`stamp` or `assumed`). | The worst case when nothing is stated. |
-| req-stackarmor-vdr-search-5 | Nothing Is Stored | Implemented | Neither runner writes a node or an edge, and the evaluation's `pain` stays refused. The stamp node is the instance's data, written by whoever stamps. | |
+| req-stackarmor-vdr-search-5 | The Searches Store Nothing | Implemented | No Search runner writes a node or an edge; the stamp node is the instance's data, written by whoever stamps. The plugin's one writer of grid results is the method writer (`req-stackarmor-vdr-method-writer`). | Was "Nothing Is Stored" (the evaluation's `pain` refused). Reversed for the method writer by George's ruling of 2026-11-29: the end result is a standardized node every method shares; the Searches stay house views. |
 | req-stackarmor-vdr-search-6 | Unclassified Is Not Evidence | Implemented | A Search's description says that a row with `profile_source` `unclassified` or `container`, or with `multi_agency_source` assumed, is the conservative compatibility result and not an evidenced, agency-specific derivation. | The memo forbids describing it as evidenced. |
 | req-stackarmor-vdr-search-7 | Runner Keys | Implemented | The runners are registered as `tap_plugin.stackarmor_vdr.searches.pain:stackarmor-pain` and `tap_plugin.stackarmor_vdr.searches.pain:stackarmor-assets`, the keys the instance's Searches name. | |
-| req-stackarmor-vdr-search-8 | Dependency Floor | Implemented | `depends_on` and the dependency floor name `fedramp_20x_vdr` at v0.1.2 (the release that ships `reach_rows`, `reduce_profiles`, `exposure_column`, `backed_factors` and `deadline_hours`), `computing_core` at v0.10.2 and `compliance_core` at v0.8.7. The CI record pins the first release of each that also ships its Dimension seed, which a grid that keys dimensions by node needs: `fedramp_20x_vdr` v0.1.6, `computing_core` v0.10.8 and `compliance_core` v0.8.12. | Released pins as of 2026-11-16. |
+| req-stackarmor-vdr-search-8 | Dependency Floor | Implemented | `depends_on` and the dependency floor name `fedramp_20x_vdr` at v0.3.0 (the release that ships the exposures, the per-exposure `backed_factors`, `register_method` and `CITES_METHOD_INPUT`; v0.1.2 shipped `reach_rows`, `reduce_profiles`, `exposure_column` and `deadline_hours`), `computing_core` at v0.13.0 (the first release that keys program by `runs_on`, `program_name`, `path` and `entry`, so an exposure names a program owner) and `compliance_core` at v0.8.7. The CI record pins `fedramp_20x_vdr` v0.3.0, `computing_core` v0.13.0 and `compliance_core` v0.9.0. | Re-pinned 2026-11-29 for the method writer (was v0.2.0, v0.12.0, v0.9.0). |
 | req-stackarmor-vdr-search-9 | Stamps Are Read Through The Edge | Implemented | The Search reads a program's profile only from `asset_profile` nodes reached by `PROFILES_PROGRAM` with the Search's `scheme`, and their archetypes only through `USES_ARCHETYPE`, and from no dimension key. | |
 | req-stackarmor-vdr-search-11 | One Vulnerability | Implemented | The optional input `vuln_id` limits `stackarmor-pain` to the rows of that vulnerability. | Lets a page show one CVE across different assets. |
 | req-stackarmor-vdr-search-10 | Rows Carry Their Scheme | Implemented | Every row of both Searches carries `scheme`, the Search input. | So the result can be compared with another scheme's. |
 | req-stackarmor-vdr-search-14 | Parameters Are Validated | Implemented | Weights and thresholds outside the method's domain are refused with a named error before any row is scored: impact weights `0 <= none < low < high <= 1`, requirement weights `0 < low <= medium <= high`, impact high times requirement high at most 1, `0 < u1 < u2 <= D_H`, `0 < theta3 <= 1`, EPSS thresholds in `[0, 1]`. | All-zero impact weights divided 0 by 0, and impact 1 with requirement 3 scored U = -3. A what-if run may pass its own weights inside this domain; the defaults are the governed policy. |
+| req-stackarmor-vdr-search-16 | Factors Are Read Per Exposure | Implemented | The evidence override and IRV of a row are `backed_factors` of the row's open exposure under `evaluation_scheme`; a row with no exposure yet has `exposure_id` null and reads every factor as unbacked. | `fedramp_20x_vdr` keys evaluations by exposure from v0.3.0. |
 | req-stackarmor-vdr-search-15 | Rows Say They Are Uncapped | Implemented | Every `stackarmor-pain` row carries `uncapped` true while the intended-use ceiling (`req-stackarmor-vdr-ceiling`) is Backlog, including a row whose profile and agency flag are fully stamped. | A stamp supplies the requirements, it does not derive them from the agency's intended use. |
+
+### The Method Writer
+----
+RID: `req-stackarmor-vdr-method-writer`
+
+Status: `In Development`
+
+The method's end result has to be where every other method's is, so a page, a comparison or an emitter reads one shape (`req-fedramp-20x-vdr-method`). The method writer computes it with the plugin's own maths and writes it there. Ruled by George, 2026-11-29: `fedramp_20x_vdr` is the normalized layer, this plugin is the real method under scheme `stackarmor`, and exposures are never collapsed.
+
+#### Implementation
+
+A `tap_cares` collector, `tap_plugin/stackarmor_vdr/collectors/stackarmor_eval/collector.py`, registered as `stackarmor_eval` under scope `stackarmor_vdr`, configurable: its run configuration's settings are the method's parameters (`req-stackarmor-vdr-config`). At `ready()` the plugin calls `register_method(scheme="stackarmor", evaluator="stackarmor_vdr", collector=("stackarmor_vdr", "stackarmor_eval"), accepts_evidence=False)`: a person's evidence never backs a factor of the method's own evaluations, which are its result and are re-sent whenever it changes. A person evidences the `max` evaluation, which the method reads (`backed_factors(scheme="max")`) as it did before.
+
+Each run reads the open exposures (`open_exposure_rows`) and scores each exactly as `stackarmor-pain` scores the reach row the exposure stands for, through the one shared computation (`score_rows`), with the exposure's own `owner_kind` (an exposure the base degraded to `none` is scored as one with no owner: the reduction of whatever programs its row names, High when none). An exposure the reach no longer has, not yet closed, gets the method's defaults. For each open exposure it writes one `vdr_evaluation`: the exposure's key and `scheme` `stackarmor`, the dimension `vdr.scheme: stackarmor` on the node and on its `EVALUATES_EXPOSURE` edge, and:
+
+| field | value |
+| --- | --- |
+| `pain` | The N-level. |
+| `likely_exploitable` | LEV (`req-stackarmor-vdr-exposure`). |
+| `internet_reachable` | Not written (null): the method reads reachability and does not compute it. |
+| `evaluator` | `stackarmor_vdr`, the registered evaluator. |
+| `evaluated_at` | The run's time. |
+| `rationale` | One short paragraph: the impact and its source, the requirements and their source, U, S, the word, `m` and its source, what decided LEV, that the result is uncapped, and the run configuration's id, revision (history id) and version with every parameter value used (`req-stackarmor-vdr-config-3`). |
+
+Each factor it sets carries `CITES_METHOD_INPUT` edges (`factor` set) to what it was computed from:
+
+| factor | cites |
+| --- | --- |
+| `pain` | Every `asset_profile` stamp read for the programs involved and every `archetype` those stamps name; the `compliance_vulnerability` (its CVSS vector is the impact); and the `method_policy` record of each default the level rests on: `unclassified_is_high` (a program with no stamp or an objective nothing classifies, a container whose programs include one, an exposure with no program), `missing_vector_is_high` (impact assumed), `unstated_agency_flag_is_one` (`m` assumed). |
+| `likely_exploitable` | By the basis that decided it: the `compliance_evidence` behind the person-backed factor of the exposure's `max` evaluation for `evidence` (the evaluation itself accepts no inbound edge); the vulnerability for `kev`, `epss` and `observed`, plus the evidence behind a backed reachability when it chose the EPSS threshold; the vulnerability and `unobserved_is_likely_exploitable` for `unobserved`. |
+| both | The `run_configuration` node the run read (by entity id; it is keyless), so a value names the parameters it was computed with (`req-stackarmor-vdr-config-3`). |
+
+It is the sole writer of scheme `stackarmor`. It compares each result with the evaluation held under the key and re-sends the node, its edge and every citation when anything differs: a value, the rationale (so a new configuration revision or any parameter), the set of citations (so another configuration), a missing `EVALUATES_EXPOSURE` edge, an `internet_reachable` someone set, a null `evaluated_at`, or an `evaluated_at` before the exposure's `opened_at` (a judgement made before the exposure last opened backs nothing, so a reopened exposure is evaluated again even when the result is the same). A citation that no longer holds is removed in the same batch (a GRIFT `deletes` by edge identity). An evaluation that is right is not sent, so a second run with nothing changed emits nothing. It never writes an exposure or an evaluation of another scheme, and leaves the evaluation of a closed exposure as it is. One GRIFT batch per run; the run aborts on rejection. The run fails and submits nothing when the scheme is not registered to this evaluator, when a policy record is missing, when its settings break the method's domain, or when a factor it sets would have no input to cite. It reads through `tap_grid.gryphon.read_scope`, calls no outside service and needs no credential. The instance schedules it after the exposure collector.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-stackarmor-vdr-method-writer-1 | One Per Open Exposure | Implemented | After a run every open exposure has exactly one evaluation of scheme `stackarmor` with `EVALUATES_EXPOSURE`, `evaluator` `stackarmor_vdr` and `evaluated_at` set; one finding in two containers is two exposures and two evaluations; a closed exposure gets none. | `req-fedramp-20x-vdr-method-1`. |
+| req-stackarmor-vdr-method-writer-2 | The Same Result As The Search | Implemented | The `pain` and `likely_exploitable` written for an exposure equal the `pain` and `lev` of the `stackarmor-pain` row of the same reach row under the default inputs. | One computation (`score_rows`). |
+| req-stackarmor-vdr-method-writer-3 | Reachability Is Not Written | Implemented | `internet_reachable` stays null on every evaluation it writes. | The method does not compute IRV. |
+| req-stackarmor-vdr-method-writer-4 | Every Value Cites Its Inputs | Implemented | `pain` cites the stamps and archetypes read and the vulnerability; `likely_exploitable` cites the input its basis names; both read as backed through `backed_factors(scheme="stackarmor")`. | `req-fedramp-20x-vdr-method-3`. |
+| req-stackarmor-vdr-method-writer-5 | Defaults Cite The Policy | Implemented | A value resting on a documented default (no stamp, a container or unowned exposure, a missing vector, an unstated agency flag, an unobserved KEV or EPSS) cites the `method_policy` record of that default. | `req-fedramp-20x-vdr-method-6`. |
+| req-stackarmor-vdr-method-writer-6 | Idempotent | Implemented | A second run with nothing changed emits nothing. | |
+| req-stackarmor-vdr-method-writer-7 | A Changed Result Is Re-Sent | Implemented | When an input changes the result (a stamp added), the next run re-sends that evaluation with the new values and a new `evaluated_at`, and removes a citation that no longer holds; the others are not sent. | Sole writer of its scheme. |
+| req-stackarmor-vdr-method-writer-8 | A Reopened Exposure Is Re-Evaluated | Implemented | An evaluation whose `evaluated_at` is before its exposure's `opened_at` is re-sent with a new `evaluated_at`, even when the result is the same. | `req-fedramp-20x-vdr-method-3` (`opened_at`, vdr spec 329175f). |
+| req-stackarmor-vdr-method-writer-9 | Other Schemes And Exposures Are Not Its Business | Implemented | No run writes a `vdr_exposure` or an evaluation of another scheme. | `req-fedramp-20x-vdr-method-4`. |
+| req-stackarmor-vdr-method-writer-10 | Registered | Implemented | `ready()` registers the collector as `stackarmor_vdr:stackarmor_eval` and the method as scheme `stackarmor`, evaluator `stackarmor_vdr`, that collector, not accepting a person's evidence; the collector's run-configuration declaration passes registration's check as configurable. | `req-fedramp-20x-vdr-method-7`. Was not configurable with a seeded configuration until Q145a. |
+| req-stackarmor-vdr-method-writer-11 | Fails Rather Than Writes Unbacked | Implemented | With the scheme unregistered to `stackarmor_vdr` or a policy record missing, the run fails and submits nothing. | Explicit over silent. |
+
+### Method Configuration
+----
+RID: `req-stackarmor-vdr-config`
+
+Status: `In Development`
+
+The memo's weights and thresholds are governed parameters: a provider may set its own, with history, and must not change them after seeing a deadline. Stored results and the pages that explain them must agree on which were used. So the method writer takes them from its run configuration (`tap_cares` run configurations, `req-tap-cares-runconfig-schema`), records and cites the configuration on every result, and the Searches default to the same settings. Approved by George, 2026-11-29 (Q145a; Q145b for the citation).
+
+#### Implementation
+
+`StackarmorEvalCollector` declares `CONFIG_SCHEMA_VERSION = 1` and `CONFIG_SCHEMA` (`$id` `https://github.com/unified-systems-com/stackarmor-vdr-tap/schemas/stackarmor_eval.config.v1.json`, form-safe, `additionalProperties: false`), built from `INPUT_SCHEMA`'s defaults so the memo's values are written once:
+
+| setting | type and range | memo default |
+| --- | --- | --- |
+| `impact_weights` | object `none`, `low`, `high`, each a number in [0, 1] | 0, 0.22, 0.56 |
+| `requirement_weights` | object `low`, `medium`, `high`, each a number above 0 | 0.5, 1.0, 1.5 |
+| `u1`, `u2`, `theta3` | numbers in (0, 1] | 0.28, 0.56, 0.933 |
+| `epss_irv`, `epss_non_irv` | numbers in [0, 1] | 0.20, 0.55 |
+| `multi_agency` | 0 or 1: `m` for a program whose stamps state none | 1 |
+| `fedramp_class` | `a` to `d`: the class the Searches compute deadlines for | `d` |
+
+Every setting is required, so a configuration states every value (explicit over silent defaults). The relations between values (`none < low < high`, `low <= medium <= high`, impact high times requirement high at most 1, `u1 < u2 <= D_H`) cannot be written in the form-safe subset; the run checks them with `validate_policy` at start (`req-stackarmor-vdr-search-14`), and settings outside the domain fail the run with `SETTINGS_OUT_OF_DOMAIN` before anything is written.
+
+**Who makes the configuration.** A configurable collector's configurations are an operator's, made in the editor, through the API or by a boot profile `configurations` entry, never by a plugin seed (`req-tap-cares-runconfig-seed-guard-2`, which boot enforces). The plugin therefore ships no run-configuration bundle; an instance that runs the method declares one configuration of `stackarmor_vdr:stackarmor_eval` stating every setting.
+
+**The run.** It reads its settings from its run context (`self.config.settings`) and computes with them, never with the Search literals. The configuration's entity id, history id (the revision the run read) and version come from the same context. Each evaluation's `rationale` ends with `Config <id> rev <history id> v<version>:` and every value used, and each factor the method sets carries a `CITES_METHOD_INPUT` edge to the `run_configuration` node by its entity id (it is keyless). A new revision changes every rationale and another configuration changes every citation, so the next run re-sends every evaluation either affects (`req-stackarmor-vdr-method-writer-7`).
+
+**The Searches.** `stackarmor-pain`, `-summary`, `-assets` and `-finding` take each governed input in turn from: the explicit input; else the settings of the method writer's configuration (the one named by the new input `run_configuration_id`, or the only one); else the memo's defaults. A Search never fails for want of a configuration: when none is found, there are several and none is named, the named one is missing, or its settings are incomplete or outside the domain, it uses the memo's defaults and says so in `warnings.memo_defaults`. Every result carries `info.parameters`: `source` (`run_configuration` or `memo`) and, for a configuration, its `id`, `version` and `history_id`.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-stackarmor-vdr-config-1 | Settings Are Declared And Checked | Implemented | The collector's declaration is configurable at version 1; every governed parameter is required with the memo's value as its default; a value of the wrong type or outside its range, an unstated one or an unknown key is refused; settings that pass the schema but break the method's domain fail the run with `SETTINGS_OUT_OF_DOMAIN` and nothing written. | |
+| req-stackarmor-vdr-config-2 | The Run Uses Its Settings | Implemented | The written result follows the configuration's settings: a configuration with `multi_agency` 0 gives an unstated program `m` 0 and the level that follows. | |
+| req-stackarmor-vdr-config-3 | The Configuration Is Recorded And Cited | Implemented | Every evaluation's rationale names the configuration's id, history id and version and every value used, each factor it sets cites the `run_configuration` node, a settings change re-sends every evaluation (even one whose values are unchanged), and a run under another configuration moves the citation. | Q145b: the edge to the keyless node is by entity id; the grid admits it (the edge type has an open target). |
+| req-stackarmor-vdr-config-4 | The Searches Default To It | Implemented | With no input given, the Searches use the method writer's configuration's settings, so a row agrees with the stored evaluation; an explicit input overrides; with none, several unnamed, or a named one missing, they use the memo's defaults, say so in `warnings.memo_defaults`, and do not fail; every result says its `info.parameters` source. | |
+| req-stackarmor-vdr-config-5 | No Plugin Seed | Implemented | The plugin ships no run configuration for the collector. | `req-tap-cares-runconfig-seed-guard-2`. |
+
+### Method Policy
+----
+RID: `req-stackarmor-vdr-policy`
+
+Status: `In Development`
+
+A value the method gets from its own default still has to be backed, and inventing an input would be a lie. The default is the method's documented rule, so the plugin seeds the rule as a record and a defaulted value cites it (`req-fedramp-20x-vdr-method-6`).
+
+#### Implementation
+
+Entity type `stackarmor_vdr__method_policy`, `NATURAL_KEY = ("name",)`, default dimensions `{"fedramp.rule": "vdr"}`, icon `method-policy`.
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Required. Lower-case with underscores. The identity. |
+| `factor` | Required. The evaluation factor a value resting on the default backs: `pain` or `likely_exploitable` (`internet_reachable` is allowed for a later default and unused). |
+| `statement` | Required text: the default, as the method states it. |
+| `documented_in` | Required text: where it is documented (this spec's requirement, the memo). |
+
+Seeded once by `grift/method-policy.grift.json` (a record edited afterwards is not overwritten), four records:
+
+| `name` | `factor` | Default |
+| --- | --- | --- |
+| `unclassified_is_high` | `pain` | An unclassified asset is High on C, I and A (`-stamp-3`, `-archetypes-3`). |
+| `missing_vector_is_high` | `pain` | A missing or unparseable vector is High impact (`-impact-3`, `-impact-4`). |
+| `unstated_agency_flag_is_one` | `pain` | An unstated affected-agency flag is 1 (`-search-4`). |
+| `unobserved_is_likely_exploitable` | `likely_exploitable` | An unobserved KEV or EPSS is likely exploitable (`-exposure-1`). |
+
+The weights and thresholds are not policy records: they are the Search input defaults (`req-stackarmor-vdr-search-3`), and a value computed with them cites the inputs it scored, not the parameters.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-stackarmor-vdr-policy-1 | Keyed And Checked | Implemented | The node declares `NATURAL_KEY = (name)`; `name`, `factor`, `statement` and `documented_in` are required, a `factor` outside the three is refused and a name that is not lower-case with underscores is refused. | |
+| req-stackarmor-vdr-policy-2 | Four Seeded | Implemented | The seed holds exactly the four records above, and a re-seed adds no duplicate. | |
 
 ### Summary Counts
 ----
@@ -539,11 +670,11 @@ Status: `Implemented`
 
 This version does not:
 
-- store PAIN, an owner or a profile (`req-stackarmor-vdr-search-5`);
+- store an owner or a profile, or any intermediate of the score: only the end result is written, as the base's evaluation (`req-stackarmor-vdr-method-writer`; the Searches store nothing, `req-stackarmor-vdr-search-5`);
 - decide which asset a finding belongs to, or compute reachability: both are the base's;
 - implement the memo's intended-use ceiling, mitigation ladder, per-asset agency flag or per-library profile (the Backlog rows), or the memo's cross-system aggregation of CVSS v4.0 subsequent-system impact, which the memo itself does not specify;
 - ship pages, or any panel that reads the grid: the Searches are the surface other pages read (its one panel type, `stackarmor_prose`, takes only config, `req-stackarmor-vdr-panel-prose`);
-- ship any model or edge beyond the stamp, the archetype and their two edges.
+- ship any model or edge beyond the stamp, the archetype, the method policy and the stamp's two edges (the evaluation and its edges are the base's).
 
 Local choices, named so they are not read as exact conformance to the memo: an evidence-backed `likely_exploitable` false overrides KEV true (`req-stackarmor-vdr-exposure`), where the memo reads KEV or EPSS; the agency flag is stamped on a program or assumed, not derived per finding; and `deadline_hours` is the PVR table allowance for the row's class, PAIN and exposure column, not a due date or an SLA verdict. The method source is the stackArmor memo at `stackArmor/rfc-fedramp-vdr` commit `e3368d72d4354d107d6002cdc881a1d8110d617f`.
 
@@ -555,6 +686,7 @@ The model catalog and edge list above are unchanged by v0.2.0; the stamp gains o
 | --- | --- | --- | --- |
 | Asset Profile | `stackarmor_vdr__asset_profile` | Evaluation input | The method's judgment of what a program requires, kept apart from the program so the system's own nodes are untouched. |
 | Archetype | `stackarmor_vdr__archetype` | Reference | A named set of requirements (CR, IR, AR) a stamp can point at, so the catalog is data a provider can read and change. |
+| Method Policy | `stackarmor_vdr__method_policy` | Reference | One documented default of the method, so a value resting on it cites a record instead of an invented input. |
 
 ## Edge types
 
@@ -565,4 +697,6 @@ The model catalog and edge list above are unchanged by v0.2.0; the stamp gains o
 
 ## Reference data
 
-The plugin seeds the sixteen archetype nodes of `req-stackarmor-vdr-archetypes-1` and nothing else. Stamps are the instance's.
+The plugin seeds the sixteen archetype nodes of `req-stackarmor-vdr-archetypes-1` and the four method policy records of `req-stackarmor-vdr-policy-2`. Stamps, and the method writer's run configuration, are the instance's.
+
+It writes, through the method writer, evaluations of scheme `stackarmor` into `fedramp_20x_vdr`, with their `EVALUATES_EXPOSURE` and `CITES_METHOD_INPUT` edges; those types are the base's.

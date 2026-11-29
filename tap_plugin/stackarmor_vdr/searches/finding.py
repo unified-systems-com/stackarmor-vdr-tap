@@ -56,7 +56,7 @@ def stackarmor_finding(
         if not isinstance(inputs.get(key), str) or not inputs[key]:
             raise ValueError(f"{key} must be given")
     scoring = {k: v for k, v in inputs.items() if k in pain.INPUT_SCHEMA["properties"]}
-    p = pain._with_defaults({**scoring, "entity_id": inputs["finding_id"]})  # noqa: SLF001
+    p = pain._with_defaults({**scoring, "entity_id": inputs["finding_id"]}, db_alias=db_alias)  # noqa: SLF001
     matched = [r for r in pain.pain_rows(p, db_alias=db_alias) if _matches(r, inputs)]
     if not matched:
         return {
@@ -75,7 +75,13 @@ def stackarmor_finding(
     program_ids = [prog["id"] for prog in reach["programs"]]
     resolved = pain.resolve_programs(program_ids, p["scheme"], db_alias=db_alias)
     vuln = pain._vulnerabilities([row["vuln_id"]], db_alias=db_alias).get(row["vuln_id"])  # noqa: SLF001
-    factors = backed_factors([row["finding_id"]], scheme=p["evaluation_scheme"], db_alias=db_alias)[row["finding_id"]]
+    # Backed factors are per exposure (`req-fedramp-20x-vdr-method`); a row with no exposure yet has none backed.
+    exposure_id = row.get("exposure_id")
+    factors = (
+        backed_factors([exposure_id], scheme=p["evaluation_scheme"], db_alias=db_alias)[exposure_id]
+        if exposure_id
+        else dict(pain.NO_FACTORS)
+    )
     extra = {
         "vuln": {
             "title": getattr(vuln, "title", None),
@@ -92,4 +98,5 @@ def stackarmor_finding(
     }
     built = build(row, extra, p)
     out = [{"kind": "breakdown", **b} for b in built["breakdown"]] + [{"kind": "step", **s} for s in built["steps"]]
-    return {"nodes": [], "edges": [], "rows": out, "info": {"row_count": len(out)}, "warnings": {}}
+    info, warnings = pain.parameters_info(p)
+    return {"nodes": [], "edges": [], "rows": out, "info": {"row_count": len(out), **info}, "warnings": warnings}

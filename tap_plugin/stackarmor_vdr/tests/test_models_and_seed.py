@@ -1,4 +1,4 @@
-"""The stamp, the archetype, their two edges and the sixteen-archetype seed (`req-stackarmor-vdr-stamp`, `-archetypes`)."""
+"""The stamp, the archetype, their two edges, the method policy and the seeds (`req-stackarmor-vdr-stamp`, `-archetypes`, `-policy`)."""
 
 from __future__ import annotations
 
@@ -127,7 +127,11 @@ class TestStamp:
     @pytest.mark.spec("req-stackarmor-vdr-stamp-5")
     def test_a_stamp_points_at_a_program_and_not_at_a_host(self) -> None:
         stamp = _node(PROFILE, _stamp())
-        program = _node("computing_core__program", {"program_name": "p"})
+        from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY
+        from tap_plugin.computing_core.references import runner_ref
+
+        runs_on = runner_ref("computing_core__host", {HOST_TYPE_ENTRY: "assert", "stable_id": "h"})
+        program = _node("computing_core__program", {"runs_on": runs_on, "program_name": "p", "path": "", "entry": ""})
         host = _node(
             "computing_core__host",
             {"stable_id": "h", "kind": "container"},
@@ -157,9 +161,66 @@ class TestStamp:
             assert slug not in model.CONTAINMENT_EDGES
 
     @pytest.mark.spec("req-stackarmor-vdr-stamp-8")
-    def test_the_plugin_ships_no_model_or_edge_beyond_the_two_and_the_two(self) -> None:
+    def test_the_plugin_ships_no_model_or_edge_beyond_its_three_and_the_two(self) -> None:
         manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
-        assert manifest.count("stackarmor_vdr__") == 2
+        assert manifest.count("stackarmor_vdr__") == 3  # the stamp, the archetype and the method policy
         assert sorted(p.name for p in (PACKAGE / "edges").iterdir()) == sorted(
             [f"{PROFILES}.edge.json", f"{USES}.edge.json"]
         )
+
+
+POLICY = "stackarmor_vdr__method_policy"
+POLICIES = {
+    "unclassified_is_high": "pain",
+    "missing_vector_is_high": "pain",
+    "unstated_agency_flag_is_one": "pain",
+    "unobserved_is_likely_exploitable": "likely_exploitable",
+}
+
+
+def _policy_document() -> dict[str, Any]:
+    return json.loads((PACKAGE / "grift" / "method-policy.grift.json").read_text(encoding="utf-8"))
+
+
+class TestMethodPolicy:
+    @pytest.mark.spec("req-stackarmor-vdr-policy-2")
+    def test_the_four_are_seeded_and_a_reseed_adds_none(self) -> None:
+        for _ in range(2):
+            result = grift_import(_policy_document())
+            assert result.success, result.errors
+        rows = {r.name: r for r in get_model_class(POLICY).objects.live()}
+        assert {n: r.factor for n, r in rows.items()} == POLICIES
+        assert all(r.statement and r.documented_in for r in rows.values())
+
+    @pytest.mark.spec("req-stackarmor-vdr-policy-2")
+    def test_the_seed_and_the_collector_name_the_same_four(self) -> None:
+        from tap_plugin.stackarmor_vdr.collectors.stackarmor_eval.collector import POLICY_NAMES
+
+        assert sorted(POLICY_NAMES) == sorted(POLICIES)
+        manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
+        assert 'method_policy = "grift/method-policy.grift.json"' in manifest
+
+    @pytest.mark.spec("req-stackarmor-vdr-policy-1")
+    @pytest.mark.parametrize(
+        "bad",
+        [{"name": "Bad-Name"}, {"name": ""}, {"factor": "deadline"}, {"factor": None}, {"statement": ""},
+         {"documented_in": ""}],
+    )  # fmt: skip
+    def test_bad_values_are_refused(self, bad: dict[str, Any]) -> None:
+        payload = {"name": "a_default", "factor": "pain", "statement": "s", "documented_in": "d", **bad}
+        assert not create_node(POLICY, payload).success
+
+    @pytest.mark.spec("req-stackarmor-vdr-policy-1")
+    @pytest.mark.parametrize("missing", ["name", "factor", "statement", "documented_in"])
+    def test_every_field_is_required(self, missing: str) -> None:
+        payload = {"name": "a_default", "factor": "pain", "statement": "s", "documented_in": "d"}
+        del payload[missing]
+        assert not create_node(POLICY, payload).success
+
+    @pytest.mark.spec("req-stackarmor-vdr-policy-1")
+    def test_the_name_is_the_identity(self) -> None:
+        model = get_model_class(POLICY)
+        assert model.NATURAL_KEY == ("name",)
+        assert model.DEFAULT_DIMENSIONS == {"fedramp.rule": "vdr"}
+        assert model.ENTITY_ICON == "method-policy"
+        assert (PACKAGE / "static" / "stackarmor_vdr" / "icons" / "method-policy.svg").is_file()

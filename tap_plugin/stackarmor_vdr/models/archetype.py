@@ -36,6 +36,11 @@ class Archetype(BaseModel):
             "nodes": [{"type": "stackarmor_vdr__asset_profile"}],
             "edges": [{"type": "USES_ARCHETYPE__stackarmor_vdr"}],
         },
+        # The method writer cites what it read (req-stackarmor-vdr-method-writer-4).
+        {
+            "nodes": [{"type": "fedramp_20x_vdr__vdr_evaluation"}],
+            "edges": [{"type": "CITES_METHOD_INPUT__fedramp_20x_vdr"}],
+        },
     ]
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {

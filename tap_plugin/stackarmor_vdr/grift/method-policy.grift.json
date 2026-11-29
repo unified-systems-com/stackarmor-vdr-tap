@@ -1,0 +1,93 @@
+{
+  "metadata": {
+    "grift_version": "1",
+    "spine_version": 2,
+    "type_versions": {
+      "batch": 2,
+      "stackarmor_vdr__method_policy": 1
+    }
+  },
+  "_reserved": {},
+  "batches": [
+    {
+      "batch_entity": {
+        "entity_id": "01a22833-e31c-76ac-95a7-289035d8061e",
+        "entity_type": "batch",
+        "name": "StackArmor VDR Method Policies v0.7.0",
+        "dimensions": {}
+      },
+      "batch_node": {
+        "source": "plugins.stackarmor_vdr.grift.method-policy",
+        "name": "StackArmor VDR Method Policies v0.7.0",
+        "description": "Seeds the four documented defaults of the stackArmor method as method_policy records, which an evaluation the method writer (stackarmor_eval) writes cites through CITES_METHOD_INPUT when its value rests on one (req-fedramp-20x-vdr-method-6). The batch imports once; a record edited afterwards is not overwritten. See specs/spec-stackarmor-vdr-v0.md (req-stackarmor-vdr-policy)."
+      },
+      "nodes": [
+        {
+          "entity": {
+            "entity_id": "01a22833-e31c-76ac-95a7-288c523e9ce4",
+            "entity_type": "stackarmor_vdr__method_policy",
+            "name": "unclassified_is_high",
+            "dimensions": {
+              "fedramp.rule": "vdr"
+            }
+          },
+          "node": {
+            "name": "unclassified_is_high",
+            "factor": "pain",
+            "statement": "An asset the method cannot classify is High on confidentiality, integrity and availability: a program with no stamp of the scheme, a stamp that names no readable archetype and states no value for an objective, an exposure owned by a container whose programs include one so unclassified, and an exposure with no program at all (a container running none, or no owner).",
+            "documented_in": "specs/spec-stackarmor-vdr-v0.md req-stackarmor-vdr-stamp-3, req-stackarmor-vdr-archetypes-3; Philosophy ('an unclassified asset is High on all three objectives'). The memo's conservative compatibility result."
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a22833-e31c-76ac-95a7-288d19957a93",
+            "entity_type": "stackarmor_vdr__method_policy",
+            "name": "missing_vector_is_high",
+            "dimensions": {
+              "fedramp.rule": "vdr"
+            }
+          },
+          "node": {
+            "name": "missing_vector_is_high",
+            "factor": "pain",
+            "statement": "A vulnerability with no CVSS vector, or one that does not parse as CVSS 3.0, 3.1 or 4.0, is High impact on confidentiality, integrity and availability.",
+            "documented_in": "specs/spec-stackarmor-vdr-v0.md req-stackarmor-vdr-impact-3, req-stackarmor-vdr-impact-4."
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a22833-e31c-76ac-95a7-288e349eb8d7",
+            "entity_type": "stackarmor_vdr__method_policy",
+            "name": "unstated_agency_flag_is_one",
+            "dimensions": {
+              "fedramp.rule": "vdr"
+            }
+          },
+          "node": {
+            "name": "unstated_agency_flag_is_one",
+            "factor": "pain",
+            "statement": "A program whose stamps state no affected-agency flag counts as affecting more than one agency (m = 1), the worst case.",
+            "documented_in": "specs/spec-stackarmor-vdr-v0.md req-stackarmor-vdr-search-4, req-stackarmor-vdr-stamp-9; the memo's default of the flag."
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a22833-e31c-76ac-95a7-288f41a30a7c",
+            "entity_type": "stackarmor_vdr__method_policy",
+            "name": "unobserved_is_likely_exploitable",
+            "dimensions": {
+              "fedramp.rule": "vdr"
+            }
+          },
+          "node": {
+            "name": "unobserved_is_likely_exploitable",
+            "factor": "likely_exploitable",
+            "statement": "A vulnerability is likely exploitable unless both its KEV and its EPSS readings were observed and both say no; an absent reading is not evidence of safety.",
+            "documented_in": "specs/spec-stackarmor-vdr-v0.md req-stackarmor-vdr-exposure-1; Philosophy ('an absent EPSS or KEV reading makes a finding likely exploitable')."
+          }
+        }
+      ],
+      "edges": []
+    }
+  ]
+}

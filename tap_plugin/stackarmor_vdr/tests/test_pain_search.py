@@ -47,6 +47,16 @@ def _edge(src: Entity, name: str, dst: Entity) -> None:
     create_edge(src, dst, f"{name}__computing_core")
 
 
+def _program(runner: str, name: str) -> Entity:
+    """A program instance run by the `assert` host whose `stable_id` is ``runner``: its identity names its runner
+    (`runs_on`, computing_core's program natural key), so it is referenceable and owns as a program."""
+    from tap_plugin.computing_core.key_dimensions import HOST_TYPE_ENTRY
+    from tap_plugin.computing_core.references import runner_ref
+
+    runs_on = runner_ref(C + "host", {HOST_TYPE_ENTRY: "assert", "stable_id": runner})
+    return _node(C + "program", {"runs_on": runs_on, "program_name": name, "path": "", "entry": ""})
+
+
 @pytest.fixture(autouse=True)
 def seeded() -> None:
     for path in SEEDS:
@@ -63,8 +73,6 @@ class Estate:
         self.root = _node(C + "package", {"ecosystem": "pypi", "name": "app", "version": "1.0"})
         self.dep = _node(C + "package", {"ecosystem": "pypi", "name": "lib", "version": "1.0"})
         _edge(self.root, "REQUIRES_PACKAGE", self.dep)
-        self.program = _node(C + "program", {"program_name": "app"})
-        _edge(self.program, "RUNS_PACKAGE", self.root)
         self.image = _node(
             C + "host", {"stable_id": "image", "kind": "container"}, dimensions={"tap.computing.host_type": "assert"}
         )
@@ -76,6 +84,8 @@ class Estate:
             dimensions={"tap.computing.host_type": "assert"},
         )
         _edge(self.container, "RUNS_IMAGE", self.image)
+        self.program = _program("container", "app")
+        _edge(self.program, "RUNS_PACKAGE", self.root)
         _edge(self.container, "RUNS_PROGRAM", self.program)
         self.finding = self.finding_on(self.dep, "f1")
 
@@ -257,7 +267,7 @@ class TestAgencyFlag:
         finding = estate.finding_on(orphan, "f2")
         row = next(r for r in run() if r["finding_id"] == str(finding.pk))
         assert (row["owner_kind"], row["m"], row["multi_agency_source"]) == ("container", 0, "stamp")
-        second = _node(C + "program", {"program_name": "sidecar"})
+        second = _program("container", "sidecar")
         _edge(estate.container, "RUNS_PROGRAM", second)  # a second program that states nothing
         row = next(r for r in run() if r["finding_id"] == str(finding.pk))
         assert (row["m"], row["multi_agency_source"]) == (1, "assumed")
@@ -433,18 +443,45 @@ class TestImpactAndExposure:
     @pytest.mark.spec("req-stackarmor-vdr-exposure-4")
     @pytest.mark.parametrize("backed", [True, False])
     def test_an_evidenced_factor_overrides_kev_and_epss_for_the_evaluation_scheme(
-        self, backed: bool, monkeypatch: pytest.MonkeyPatch
+        self, backed: bool, monkeypatch: pytest.MonkeyPatch, collectors: Any
     ) -> None:
         Estate(kev=not backed, epss=0.0 if backed else 0.99).stamp(archetype="app_tier")
+        collectors.expose()  # backed factors are read per exposure (`search-16`)
         seen: dict[str, Any] = {}
 
-        def fake(ids: Any, *, scheme: str, db_alias: str) -> dict[str, dict[str, bool | None]]:
-            seen["scheme"] = scheme
-            return {str(i): {"likely_exploitable": backed, "internet_reachable": None} for i in ids}
+        def fake(ids: Any, *, scheme: str, db_alias: str) -> dict[str, dict[str, Any]]:
+            seen["scheme"], seen["ids"] = scheme, list(ids)
+            return {str(i): {"likely_exploitable": backed, "internet_reachable": None, "pain": None} for i in ids}
 
         monkeypatch.setattr(pain, "backed_factors", fake)
-        assert one(evaluation_scheme="algo2")["lev"] is backed
+        row = one(evaluation_scheme="algo2")
+        assert row["lev"] is backed
         assert seen["scheme"] == "algo2"
+        assert seen["ids"] == [row["exposure_id"]]
+
+    @pytest.mark.spec("req-stackarmor-vdr-search-16")
+    def test_factors_are_read_per_exposure_and_a_row_without_one_reads_unbacked(
+        self, monkeypatch: pytest.MonkeyPatch, collectors: Any
+    ) -> None:
+        estate = Estate(kev=True)
+        second = _node(C + "host", {"stable_id": "c2", "kind": "container"}, dimensions={"tap.computing.host_type": "assert"})
+        _edge(second, "RUNS_IMAGE", estate.image)
+        app = _program("c2", "app")  # one program instance per runner
+        _edge(app, "RUNS_PACKAGE", estate.root)
+        _edge(second, "RUNS_PROGRAM", app)
+        assert {r["exposure_id"] for r in run()} == {None}  # no exposure yet: nothing is backed, the worst case
+        collectors.expose()
+        rows = run()
+        ids = [r["exposure_id"] for r in rows]
+        assert len(rows) == 2 and None not in ids and len(set(ids)) == 2  # one exposure per container
+
+        def fake(wanted: Any, *, scheme: str, db_alias: str) -> dict[str, dict[str, Any]]:
+            # Only the first container's exposure carries an evidence-backed `likely_exploitable` false.
+            return {str(i): {"likely_exploitable": False if i == ids[0] else None, "internet_reachable": None, "pain": None} for i in wanted}
+
+        monkeypatch.setattr(pain, "backed_factors", fake)
+        lev = {r["exposure_id"]: r["lev"] for r in run()}
+        assert lev == {ids[0]: False, ids[1]: True}
 
 
 class TestAssets:
@@ -513,8 +550,8 @@ class TestSurface:
         ci = json.loads((PACKAGE / "boot" / "ci.boot.json").read_text(encoding="utf-8"))
         revs = {p["slug"]: p["source"]["rev"] for p in ci["install"]["plugins"]}
         assert (revs["fedramp_20x_vdr"], revs["computing_core"], revs["compliance_core"]) == (
-            "v0.2.0",
-            "v0.12.0",
+            "v0.3.0",
+            "v0.13.0",
             "v0.9.0",
         )
 

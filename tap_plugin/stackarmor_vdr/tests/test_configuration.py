@@ -1,0 +1,235 @@
+"""The method writer's configuration (`req-stackarmor-vdr-config`): its settings schema, the run computing with the
+settings, the configuration cited and recorded on every evaluation, and the Searches defaulting to it.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tap_plugin.stackarmor_vdr.collectors.stackarmor_eval import collector as writer
+from tap_plugin.stackarmor_vdr.searches import pain
+
+from tap_cares.models import CollectionJobStatus
+from tap_cares.run_configuration import check_declaration, validation_errors
+from tap_cares.services.run_configuration import RunConfigurationRefused
+from tap_grid.gryphon import read_scope
+from tap_grid.models import Entity
+
+from .test_method_writer import SEEDS, cites, evaluations, only, second_container
+from .test_pain_search import Estate
+
+PACKAGE = Path(pain.__file__).parents[1]
+CITES = "CITES_METHOD_INPUT__fedramp_20x_vdr"
+MEMO = {
+    "impact_weights": {"none": 0, "low": 0.22, "high": 0.56},
+    "requirement_weights": {"low": 0.5, "medium": 1.0, "high": 1.5},
+    "u1": 0.28,
+    "u2": 0.56,
+    "theta3": 0.933,
+    "epss_irv": 0.20,
+    "epss_non_irv": 0.55,
+    "multi_agency": 1,
+    "fedramp_class": "d",
+}
+
+pytestmark = pytest.mark.django_db(transaction=True, databases=["default", "search_readonly"])
+
+
+@pytest.fixture(autouse=True)
+def seeded() -> None:
+    from tap_grid.grift import grift_import
+
+    for path in SEEDS:
+        result = grift_import(json.loads(path.read_text(encoding="utf-8")))
+        assert result.success, result.errors
+
+
+def settings(**changes: Any) -> dict[str, Any]:
+    out = copy.deepcopy(MEMO)
+    out.update(changes)
+    return out
+
+
+def search(**inputs: Any) -> dict[str, Any]:
+    return pain.stackarmor_pain(None, inputs, db_alias="default")  # type: ignore[arg-type]
+
+
+def config_targets(evaluation: Any) -> set[tuple[str, str]]:
+    edges = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(
+        edge_type=CITES, from_entity_id=evaluation.entity_id
+    )
+    return {
+        (str(t), props["factor"])
+        for t, props in edges.values_list("to_entity_id", "properties")
+        if Entity.objects.get(pk=t).entity_type == "run_configuration"
+    }
+
+
+class TestSchema:
+    @pytest.mark.spec("req-stackarmor-vdr-config-1")
+    def test_every_governed_parameter_is_required_with_the_memos_default(self) -> None:
+        declaration = check_declaration(writer.StackarmorEvalCollector)
+        assert declaration.configurable and declaration.schema_version == 1
+        schema = writer.StackarmorEvalCollector.CONFIG_SCHEMA
+        assert sorted(schema["required"]) == sorted(MEMO)
+        assert {k: schema["properties"][k]["default"] for k in MEMO} == MEMO
+        assert writer.DEFAULT_SETTINGS == MEMO == pain.memo_defaults()
+        assert validation_errors(declaration, settings()) == []
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-1")
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"u1": 2}, {"u1": 0}, {"theta3": "x"}, {"epss_irv": -0.1}, {"epss_non_irv": 1.5}, {"multi_agency": 2},
+            {"fedramp_class": "e"}, {"impact_weights": {"none": 0, "low": 0.2}},
+            {"requirement_weights": {"low": 0, "medium": 1, "high": 1.5}}, {"extra": 1},
+        ],
+    )  # fmt: skip
+    def test_a_value_outside_its_type_or_range_is_refused(self, bad: dict[str, Any]) -> None:
+        declaration = check_declaration(writer.StackarmorEvalCollector)
+        assert validation_errors(declaration, settings(**bad))
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-1")
+    def test_an_unstated_value_is_refused(self) -> None:
+        declaration = check_declaration(writer.StackarmorEvalCollector)
+        partial = settings()
+        del partial["theta3"]
+        assert validation_errors(declaration, partial)
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-1")
+    def test_the_service_refuses_bad_settings(self, collectors: Any) -> None:
+        with pytest.raises(RunConfigurationRefused):
+            collectors.configure(settings(u2=7), name="bad")
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-1")
+    def test_values_that_break_the_methods_domain_fail_the_run(self, collectors: Any) -> None:
+        Estate(kev=True)
+        collectors.expose()
+        broken = collectors.configure(settings(impact_weights={"none": 0, "low": 0.6, "high": 0.5}), name="broken")
+        job = collectors.evaluate(ok=False, configuration=broken)
+        assert job.status == CollectionJobStatus.FAILED.value
+        assert any(e.get("message_code") == "SETTINGS_OUT_OF_DOMAIN" for e in job.results["error"])
+        assert evaluations() == []
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-5")
+    def test_the_plugin_seeds_no_configuration_for_it(self) -> None:
+        manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
+        assert "run_configuration" not in manifest
+        for bundle in (PACKAGE / "grift").glob("*.grift.json"):
+            for batch in json.loads(bundle.read_text(encoding="utf-8"))["batches"]:
+                assert all(n["entity"]["entity_type"] != "run_configuration" for n in batch["nodes"])
+
+
+class TestTheRunUsesItsSettings:
+    @pytest.mark.spec("req-stackarmor-vdr-config-2")
+    def test_the_result_follows_the_configuration_not_the_literals(self, collectors: Any) -> None:
+        Estate(kev=True).stamp(archetype="app_tier")
+        collectors.expose()
+        collectors.evaluate()
+        assert only().pain == "N4"  # m 1, the memo's default
+        collectors.reconfigure(collectors.configuration, settings(multi_agency=0))
+        collectors.evaluate()
+        assert only().pain == "N3"  # m 0 from the configuration
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-3")
+    def test_the_rationale_records_the_revision_and_values_and_the_configuration_is_cited(self, collectors: Any) -> None:
+        Estate(kev=True).stamp(archetype="app_tier")
+        collectors.expose()
+        collectors.evaluate()
+        evaluation = only()
+        config = collectors.configuration
+        history = type(config).history.filter(entity_id=config.entity_id).order_by("-history_id").first()
+        version = Entity.objects.get(pk=config.entity_id).version
+        assert f"Config {config.entity_id} rev {history.history_id} v{version}:" in evaluation.rationale
+        assert "impact N/L/H 0/0.22/0.56, requirement L/M/H 0.5/1/1.5, u1 0.28, u2 0.56, theta3 0.933" in evaluation.rationale
+        assert "EPSS IRV/non-IRV 0.2/0.55, m default 1, class d." in evaluation.rationale
+        assert config_targets(evaluation) == {(str(config.entity_id), "pain"), (str(config.entity_id), "likely_exploitable")}
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-3")
+    def test_a_settings_change_re_sends_every_affected_evaluation(self, collectors: Any) -> None:
+        estate = Estate(kev=True)
+        estate.stamp(archetype="app_tier")
+        second_container(estate)
+        collectors.expose()
+        collectors.evaluate()
+        before = {str(e.entity_id): (e.evaluated_at, Entity.objects.get(pk=e.entity_id).version) for e in evaluations()}
+        assert len(before) == 2
+        # The class changes no written value, only the parameters: every evaluation is still re-sent.
+        collectors.reconfigure(collectors.configuration, settings(fedramp_class="c"))
+        job = collectors.evaluate()
+        assert "Sent 2 stackarmor evaluation(s)" in job.summary
+        for e in evaluations():
+            evaluated_at, version = before[str(e.entity_id)]
+            assert e.evaluated_at > evaluated_at and Entity.objects.get(pk=e.entity_id).version > version
+            assert "class c." in e.rationale
+        assert collectors.evaluate().summary.startswith("No changes")
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-3")
+    def test_another_configuration_moves_the_citation(self, collectors: Any) -> None:
+        Estate(kev=True).stamp(archetype="app_tier")
+        collectors.expose()
+        collectors.evaluate()
+        other = collectors.configure(settings(), name="other")
+        collectors.evaluate(configuration=other)
+        evaluation = only()
+        assert config_targets(evaluation) == {(str(other.entity_id), "pain"), (str(other.entity_id), "likely_exploitable")}
+        assert f"Config {other.entity_id} " in evaluation.rationale
+        assert {label for label, _ in cites(evaluation)} >= {"run_configuration"}
+
+
+class TestSearchDefaults:
+    @pytest.mark.spec("req-stackarmor-vdr-config-4")
+    def test_the_search_defaults_to_the_configuration_and_an_input_overrides(self, collectors: Any) -> None:
+        Estate(kev=True).stamp(archetype="app_tier")
+        collectors.reconfigure(collectors.configuration, settings(multi_agency=0, fedramp_class="b"))
+        out = search()
+        (row,) = out["rows"]
+        assert (row["m"], row["pain"], row["fedramp_class"]) == (0, "N3", "b")
+        assert out["info"]["parameters"]["source"] == "run_configuration"
+        assert out["info"]["parameters"]["id"] == str(collectors.configuration.entity_id)
+        assert "memo_defaults" not in out["warnings"]
+        (row,) = search(multi_agency=1)["rows"]
+        assert (row["m"], row["pain"], row["fedramp_class"]) == (1, "N4", "b")  # the explicit input wins
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-4")
+    def test_the_search_and_the_stored_result_agree(self, collectors: Any) -> None:
+        Estate(kev=False, epss=0.3).stamp(archetype="app_tier")
+        collectors.reconfigure(collectors.configuration, settings(multi_agency=0, epss_irv=0.5))
+        collectors.expose()
+        collectors.evaluate()
+        (row,) = search()["rows"]
+        assert (only().pain, only().likely_exploitable) == (row["pain"], row["lev"]) == ("N3", False)
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-4")
+    def test_with_no_configuration_the_search_uses_the_memo_and_says_so(self) -> None:
+        Estate(kev=True).stamp(archetype="app_tier")
+        out = search()
+        (row,) = out["rows"]
+        assert (row["m"], row["pain"]) == (1, "N4")
+        assert out["info"]["parameters"]["source"] == "memo"
+        assert "has no run configuration" in out["warnings"]["memo_defaults"][0]
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-4")
+    def test_several_configurations_need_a_choice_and_the_choice_is_honoured(self, collectors: Any) -> None:
+        Estate(kev=True).stamp(archetype="app_tier")
+        other = collectors.configure(settings(multi_agency=0), name="other")
+        out = search()
+        assert out["info"]["parameters"]["source"] == "memo"
+        assert "2 run configurations" in out["warnings"]["memo_defaults"][0]
+        chosen = search(run_configuration_id=str(other.entity_id))
+        assert chosen["rows"][0]["m"] == 0 and chosen["info"]["parameters"]["id"] == str(other.entity_id)
+        missing = search(run_configuration_id="01a22833-0000-7000-8000-000000000000")
+        assert "was not found" in missing["warnings"]["memo_defaults"][0]
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-4")
+    def test_the_summary_and_assets_runners_say_where_their_defaults_came_from(self) -> None:
+        Estate(kev=True).stamp(archetype="app_tier")
+        summary = pain.stackarmor_summary(None, {}, db_alias="default")  # type: ignore[arg-type]
+        assets = pain.stackarmor_assets(None, {}, db_alias="default")  # type: ignore[arg-type]
+        for out in (summary, assets):
+            assert out["info"]["parameters"]["source"] == "memo" and out["warnings"]["memo_defaults"]
+
