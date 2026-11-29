@@ -270,7 +270,6 @@ class TestSearchRole:
     @pytest.mark.spec("req-stackarmor-vdr-config-4")
     def test_the_role_is_not_granted_the_configuration_history(self) -> None:
         from tap_cares.models import RunConfiguration
-
         from tap_grid.search_role import search_role_grant_tables
 
         assert RunConfiguration.history.model._meta.db_table not in search_role_grant_tables()
