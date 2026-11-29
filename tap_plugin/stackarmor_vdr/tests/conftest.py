@@ -8,23 +8,41 @@ from typing import Any
 import pytest
 
 TEST_SCOPE = "tap_plugin.stackarmor_vdr.tests"
+#: The writer is registered under its real key, so the Searches find its configuration (`searches.pain.EVAL_COLLECTOR`).
+WRITER = "stackarmor_vdr:stackarmor_eval"
 
 
 class Collectors:
     """Runs `fedramp_20x_vdr`'s exposure collector and this plugin's method writer through `run_collection`."""
 
     def __init__(self) -> None:
+        from tap_plugin.stackarmor_vdr.collectors.stackarmor_eval.collector import DEFAULT_SETTINGS
+
         from tap_cares.models import Collector
 
         self.exposures = Collector.objects.get(collector_registry=f"{TEST_SCOPE}:vdr_exposures")
-        self.writer = Collector.objects.get(collector_registry=f"{TEST_SCOPE}:stackarmor_eval")
+        self.writer = Collector.objects.get(collector_registry=WRITER)
+        # The writer is configurable, so its configuration is an operator's: one stating every value explicitly.
+        self.configuration = self.configure(dict(DEFAULT_SETTINGS))
 
     @staticmethod
-    def _run(collector: Any, *, ok: bool = True) -> Any:
+    def configure(settings: dict[str, Any], name: str = "stackarmor") -> Any:
+        from tap_cares.services.run_configuration import create_run_configuration
+
+        return create_run_configuration(component=WRITER, name=name, settings=settings)
+
+    @staticmethod
+    def reconfigure(configuration: Any, settings: dict[str, Any]) -> Any:
+        from tap_cares.services.run_configuration import update_run_configuration
+
+        return update_run_configuration(configuration.entity_id, settings=settings)
+
+    @staticmethod
+    def _run(collector: Any, *, ok: bool = True, configuration: Any = None) -> Any:
         from tap_cares.models import CollectionJobStatus
         from tap_cares.services import run_collection
 
-        job = run_collection(collector)
+        job = run_collection(collector, run_configuration=configuration)
         job.refresh_from_db()
         if ok:
             assert job.status == CollectionJobStatus.SUCCESSFUL.value, (job.summary, job.results)
@@ -34,8 +52,8 @@ class Collectors:
         """Keep the exposures equal to the reach (the base's collector, which the instance schedules first)."""
         return self._run(self.exposures)
 
-    def evaluate(self, *, ok: bool = True) -> Any:
-        return self._run(self.writer, ok=ok)
+    def evaluate(self, *, ok: bool = True, configuration: Any = None) -> Any:
+        return self._run(self.writer, ok=ok, configuration=configuration or self.configuration)
 
 
 @pytest.fixture
@@ -49,8 +67,12 @@ def collectors() -> Iterator[Collectors]:
     from tap_cares.tests.fakes import seed_test_configurations
 
     with isolated_registry(collector_registry):
-        for key, cls in (("vdr_exposures", VdrExposuresCollector), ("stackarmor_eval", StackarmorEvalCollector)):
-            register_collector(key=key, cls=cls, scope=TEST_SCOPE, name=f"{key} fixture", description="fixture")
+        register_collector(
+            key="vdr_exposures", cls=VdrExposuresCollector, scope=TEST_SCOPE, name="exposures fixture", description="fixture"
+        )
+        register_collector(
+            key="stackarmor_eval", cls=StackarmorEvalCollector, scope="stackarmor_vdr", name="writer fixture", description="fixture"
+        )
         reconcile_collector_nodes()
         seed_test_configurations()
         yield Collectors()

@@ -30,8 +30,6 @@ USES_ARCHETYPE__stackarmor_vdr = "edges/USES_ARCHETYPE__stackarmor_vdr.edge.json
 [grift]
 archetypes = "grift/archetypes.grift.json"
 method_policy = "grift/method-policy.grift.json"
-# The method writer's one not-configurable run configuration; an instance's schedule targets it.
-run_configuration = "grift/run-configuration.grift.json"
 
 # Module Search runners (req-stackarmor-vdr-search-7).
 [searches]

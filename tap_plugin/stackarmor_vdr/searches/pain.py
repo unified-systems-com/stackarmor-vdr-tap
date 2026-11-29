@@ -17,6 +17,7 @@ the `archetype` nodes.
 
 from __future__ import annotations
 
+import copy
 from collections import Counter, defaultdict
 from decimal import Decimal
 from typing import Any
@@ -36,7 +37,7 @@ from ..exposure import likely_exploitable_basis
 from ..impact import parse_impact
 from ..models.archetype import Archetype
 from ..models.asset_profile import AssetProfile
-from ..policy import validate_policy
+from ..policy import PolicyError, validate_policy
 from ..score import score
 
 PROFILES_EDGE = "PROFILES_PROGRAM__stackarmor_vdr"
@@ -89,6 +90,11 @@ INPUT_SCHEMA: dict[str, Any] = {
             "description": "One finding (stackarmor-pain) or one node (stackarmor-assets).",
         },
         "vuln_id": {"type": "string", "description": "Only the rows of one vulnerability (stackarmor-pain)."},
+        "run_configuration_id": {
+            "type": "string",
+            "description": "The stackarmor_eval run configuration whose settings are the defaults; needed only when "
+            "the collector has several.",
+        },
         "max_results": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS, "default": DEFAULT_MAX_RESULTS},
     },
 }
@@ -105,15 +111,125 @@ DEFAULT_AGENCY_FLAG = "unstated_agency_flag_is_one"
 DEFAULT_UNOBSERVED_LEV = "unobserved_is_likely_exploitable"
 
 
-def _with_defaults(inputs: dict[str, Any]) -> dict[str, Any]:
+#: The method's governed parameters: the method writer's configuration settings (`req-stackarmor-vdr-config`) and the
+#: Searches' defaults. The memo's values are their `INPUT_SCHEMA` defaults, used when no configuration is found.
+GOVERNED = (
+    "impact_weights",
+    "requirement_weights",
+    "u1",
+    "u2",
+    "theta3",
+    "epss_irv",
+    "epss_non_irv",
+    "multi_agency",
+    "fedramp_class",
+)
+#: The method writer's registry key: its configuration's settings are the Searches' defaults.
+EVAL_COLLECTOR = "stackarmor_vdr:stackarmor_eval"
+
+
+def memo_defaults() -> dict[str, Any]:
+    """The memo's value of every governed parameter, from `INPUT_SCHEMA` (the one place they are written)."""
+    props = INPUT_SCHEMA["properties"]
+    return {key: copy.deepcopy(props[key]["default"]) for key in GOVERNED}
+
+
+def configured_parameters(run_configuration_id: str | None = None, *, db_alias: str) -> dict[str, Any]:
+    """The governed parameters a Search defaults to (`req-stackarmor-vdr-config-4`).
+
+    The settings of the method writer's run configuration (the one named, or the only one), so a page agrees with the
+    stored evaluations; else the memo's defaults. Never raises for want of a configuration: ``source`` says which
+    (`run_configuration` or `memo`), ``warning`` why the memo's were used, and the configuration's ``id``,
+    ``version`` and ``history_id`` are carried when one was used.
+    """
+    from tap_cares.models import Collector, RunConfiguration
+
+    scope = read_scope.DEFAULT_SCOPE
+    fallback = {"source": "memo", "values": memo_defaults()}
+    collector = (
+        read_scope.node_relation(scope, Collector, db_alias=db_alias)
+        .filter(collector_registry=EVAL_COLLECTOR)
+        .values_list("entity_id", flat=True)
+        .first()
+    )
+    ids = (
+        sorted(
+            str(c)
+            for c in read_scope.edge_relation(scope, db_alias=db_alias)
+            .filter(edge_type="CONFIGURES", to_entity_id=collector)
+            .values_list("from_entity_id", flat=True)
+        )
+        if collector
+        else []
+    )
+    configurations = {
+        str(c.entity_id): c for c in read_scope.node_relation(scope, RunConfiguration, db_alias=db_alias).filter(entity_id__in=ids)
+    }
+    if run_configuration_id:
+        chosen = configurations.get(str(run_configuration_id))
+        if chosen is None:
+            return {**fallback, "warning": f"run configuration {run_configuration_id} of {EVAL_COLLECTOR} was not found"}
+    elif len(configurations) == 1:
+        (chosen,) = configurations.values()
+    else:
+        reason = "has no run configuration" if not configurations else f"has {len(configurations)} run configurations"
+        return {**fallback, "warning": f"{EVAL_COLLECTOR} {reason}; pass run_configuration_id to choose one"}
+    settings = chosen.settings or {}
+    values = {**memo_defaults(), **{k: settings[k] for k in GOVERNED if k in settings}}
+    missing = [k for k in GOVERNED if k not in settings]
+    try:
+        if missing:
+            raise PolicyError(f"the configuration lacks {', '.join(missing)}")
+        validate_policy(values)
+    except (PolicyError, KeyError, TypeError, ValueError) as exc:
+        return {**fallback, "warning": f"run configuration {chosen.entity_id} cannot be used ({exc})"}
+    history = (
+        type(chosen)
+        .history.using(db_alias)
+        .filter(entity_id=chosen.entity_id)
+        .order_by("-history_id")
+        .values_list("history_id", flat=True)
+        .first()
+    )
+    version = (
+        read_scope.node_relation(scope, None, db_alias=db_alias)
+        .filter(pk=chosen.entity_id)
+        .values_list("version", flat=True)
+        .first()
+    )
+    return {
+        "source": "run_configuration",
+        "values": values,
+        "id": str(chosen.entity_id),
+        "version": version,
+        "history_id": history,
+    }
+
+
+def _with_defaults(inputs: dict[str, Any], *, db_alias: str | None = None) -> dict[str, Any]:
+    """Every input, defaulted: an explicit input, else (with ``db_alias``) the method writer's configuration, else the
+    memo. ``p["_parameters"]`` says where the governed defaults came from."""
     props = INPUT_SCHEMA["properties"]
     unknown = sorted(set(inputs) - set(props))
     if unknown:
         raise ValueError(f"unknown input {', '.join(unknown)}")
     merged = {key: sub["default"] for key, sub in props.items() if "default" in sub}
+    source: dict[str, Any] = {"source": "memo", "values": memo_defaults()}
+    if db_alias is not None:
+        source = configured_parameters(inputs.get("run_configuration_id"), db_alias=db_alias)
+        merged.update(copy.deepcopy(source["values"]))
     merged.update({k: v for k, v in inputs.items() if v is not None})
     validate_policy(merged)  # a weight or threshold outside the method's domain is refused before any row is scored
+    merged["_parameters"] = {k: v for k, v in source.items() if k != "values"}
     return merged
+
+
+def parameters_info(p: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """`(info, warnings)` entries a Search result carries about where its default parameters came from."""
+    source = p.get("_parameters") or {"source": "memo"}
+    info = {"parameters": {k: v for k, v in source.items() if k != "warning"}}
+    warnings = {"memo_defaults": [source["warning"]]} if source.get("warning") else {}
+    return info, warnings
 
 
 def _fmt(value: Decimal) -> str:
@@ -386,11 +502,11 @@ def stackarmor_pain(search: Search, inputs: dict[str, Any], *, db_alias: str, la
 
     req-stackarmor-vdr-search-1
     """
-    p = _with_defaults(inputs)
+    p = _with_defaults(inputs, db_alias=db_alias)
     rows = pain_rows(p, db_alias=db_alias)
     if p.get("vuln_id"):
         rows = [r for r in rows if r["vuln_id"] == p["vuln_id"]]
-    return _envelope(rows, p["max_results"])
+    return _envelope(rows, p["max_results"], p)
 
 
 SUMMARY_VIEWS = ("by_pain", "assumptions")
@@ -417,7 +533,7 @@ def stackarmor_summary(search: Search, inputs: dict[str, Any], *, db_alias: str,
     view = inputs.get("view", props["view"]["default"])
     if view not in SUMMARY_VIEWS:
         raise ValueError(f"view must be one of {', '.join(SUMMARY_VIEWS)}")
-    p = _with_defaults({k: v for k, v in inputs.items() if k != "view"})
+    p = _with_defaults({k: v for k, v in inputs.items() if k != "view"}, db_alias=db_alias)
     rows = pain_rows(p, db_alias=db_alias)
     if view == "by_pain":
         counts = Counter(r["pain"] for r in rows)
@@ -443,7 +559,8 @@ def stackarmor_summary(search: Search, inputs: dict[str, Any], *, db_alias: str,
                 "stamped_agency": sum(1 for r in rows if r["multi_agency_source"] == "stamp"),
             }
         ]
-    return {"nodes": [], "edges": [], "rows": out, "info": {"row_count": len(out)}, "warnings": {}}
+    info, warnings = parameters_info(p)
+    return {"nodes": [], "edges": [], "rows": out, "info": {"row_count": len(out), **info}, "warnings": warnings}
 
 
 def stackarmor_assets(search: Search, inputs: dict[str, Any], *, db_alias: str, layer: str = "full") -> dict[str, Any]:
@@ -451,7 +568,7 @@ def stackarmor_assets(search: Search, inputs: dict[str, Any], *, db_alias: str, 
 
     Row: `asset_id`, `asset`, `scheme`, `programs`, `classified`, `cr`, `ir`, `ar`.
     """
-    p = _with_defaults(inputs)
+    p = _with_defaults(inputs, db_alias=db_alias)
     scope = read_scope.DEFAULT_SCOPE
     runs: dict[str, set[str]] = defaultdict(set)
     edges = read_scope.edge_relation(scope, db_alias=db_alias).filter(edge_type=RUNS_PROGRAM_EDGE)
@@ -482,12 +599,12 @@ def stackarmor_assets(search: Search, inputs: dict[str, Any], *, db_alias: str, 
                 "ar": ar,
             }
         )
-    return _envelope(rows, p["max_results"])
+    return _envelope(rows, p["max_results"], p)
 
 
-def _envelope(everything: list[dict[str, Any]], limit: int) -> dict[str, Any]:
+def _envelope(everything: list[dict[str, Any]], limit: int, p: dict[str, Any] | None = None) -> dict[str, Any]:
     rows = everything[:limit]
-    warnings: dict[str, Any] = {}
+    info, warnings = parameters_info(p or {})
     if len(everything) > len(rows):
         warnings["rows_omitted"] = [
             f"{len(everything) - len(rows)} of {len(everything)} rows were left out; max_results is {limit}"
@@ -496,7 +613,7 @@ def _envelope(everything: list[dict[str, Any]], limit: int) -> dict[str, Any]:
         "nodes": [],
         "edges": [],
         "rows": rows,
-        "info": {"row_count": len(rows), "total_rows": len(everything)},
+        "info": {"row_count": len(rows), "total_rows": len(everything), **info},
         "warnings": warnings,
     }
 

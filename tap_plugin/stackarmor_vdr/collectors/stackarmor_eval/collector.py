@@ -21,8 +21,14 @@ It is the sole writer of its scheme, so it re-sends an evaluation whenever the r
 the cited inputs, a missing edge, or an evaluation made before the exposure last opened, which backs nothing), removes a
 citation that no longer holds, and sends nothing for an evaluation that is already right: a second run with nothing
 changed emits nothing. It never writes an exposure or an evaluation of another scheme, and leaves the evaluation of a
-closed exposure as it is. The method's parameters are its governed defaults (``searches.pain.INPUT_SCHEMA``); the
-collector is not configurable. It reads through ``tap_grid.gryphon.read_scope``, writes through ``submit_grift``, calls no
+closed exposure as it is.
+
+It is configurable (``req-stackarmor-vdr-config``): its run configuration's settings are the method's governed
+parameters (the weights, the three PAIN thresholds, both EPSS thresholds, the default agency flag and the class), every
+one required, with the memo's values as the schema's defaults. It computes with those settings, never with the Search
+literals; every factor it sets also cites the run configuration that produced it, and the rationale records the
+configuration's id, revision (history id) and version and the values used, so a settings change re-sends every
+evaluation it affects. It reads through ``tap_grid.gryphon.read_scope``, writes through ``submit_grift``, calls no
 outside service and needs no credential.
 
 Spec: specs/spec-stackarmor-vdr-v0.md (req-stackarmor-vdr-method-writer, req-stackarmor-vdr-policy).
@@ -33,7 +39,7 @@ from __future__ import annotations
 import datetime
 import uuid
 from collections import defaultdict
-from typing import Any
+from typing import Any, ClassVar
 
 from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors
 from tap_plugin.fedramp_20x_vdr.exposures import evaluation_key, exposure_key, open_exposure_rows
@@ -41,12 +47,12 @@ from tap_plugin.fedramp_20x_vdr.methods import METHOD_INPUT_EDGE, registered_met
 from tap_plugin.fedramp_20x_vdr.models.vdr_evaluation import VdrEvaluation
 from tap_plugin.fedramp_20x_vdr.models.vdr_exposure import VdrExposure
 
-from tap_cares import NOT_CONFIGURABLE
 from tap_cares.collectors import CollectorBase
 from tap_grid.grift.upgrade import build_header
 from tap_grid.gryphon import read_scope
 
 from ...models.method_policy import MethodPolicy
+from ...policy import PolicyError, validate_policy
 from ...searches import pain
 
 #: The scheme this method writes (George, 2026-11-29), and the evaluator it registers and writes.
@@ -78,6 +84,89 @@ _SITE_POLICY_MISSING = "5a03"
 _SITE_NOTHING_TO_DO = "5a04"
 _SITE_BATCH_SUBMITTED = "5a05"
 _SITE_UNBACKED = "5a06"
+_SITE_SETTINGS = "5a07"
+
+
+def _settings_schema() -> dict[str, Any]:
+    """The configuration schema: every governed parameter, required, typed and bounded, the memo's value its default.
+
+    Built from `searches.pain.INPUT_SCHEMA`, which holds the memo's values once. The relations between values (low
+    below high, U thresholds below D_H) are not expressible in the form-safe subset and are checked at run start by
+    `policy.validate_policy` (`req-stackarmor-vdr-config-1`).
+    """
+    props = pain.INPUT_SCHEMA["properties"]
+
+    def unit(description: str, default: Any, *, exclusive_minimum: bool = False) -> dict[str, Any]:
+        out: dict[str, Any] = {"type": "number", "maximum": 1, "default": default, "description": description}
+        out["exclusiveMinimum" if exclusive_minimum else "minimum"] = 0
+        return out
+
+    impact, requirement = props["impact_weights"]["default"], props["requirement_weights"]["default"]
+    return {
+        "$id": "https://github.com/unified-systems-com/stackarmor-vdr-tap/schemas/stackarmor_eval.config.v1.json",
+        "title": "StackArmor VDR evaluations",
+        "description": "The stackArmor method's governed parameters (req-stackarmor-vdr-config). The defaults are the "
+        "memo's; the memo says they must not be changed after seeing a finding's deadline.",
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(pain.GOVERNED),
+        "properties": {
+            "impact_weights": {
+                "type": "object",
+                "title": "CVSS impact weights",
+                "description": "The weight of a CVSS impact of None, Low and High; 0 <= none < low < high <= 1.",
+                "additionalProperties": False,
+                "required": ["none", "low", "high"],
+                "default": dict(impact),
+                "properties": {
+                    "none": unit("Weight of impact None.", impact["none"]),
+                    "low": unit("Weight of impact Low.", impact["low"]),
+                    "high": unit("Weight of impact High.", impact["high"]),
+                },
+            },
+            "requirement_weights": {
+                "type": "object",
+                "title": "Security requirement weights",
+                "description": "The weight of a CR, IR or AR of Low, Medium and High; 0 < low <= medium <= high, and "
+                "impact high times requirement high at most 1.",
+                "additionalProperties": False,
+                "required": ["low", "medium", "high"],
+                "default": dict(requirement),
+                "properties": {
+                    level: {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "default": requirement[level],
+                        "description": f"Weight of requirement {level.capitalize()}.",
+                    }
+                    for level in ("low", "medium", "high")
+                },
+            },
+            "u1": unit("U below this is Minimal (theta1 times D_H).", props["u1"]["default"], exclusive_minimum=True),
+            "u2": unit("U below this is Narrow (theta2 times D_H).", props["u2"]["default"], exclusive_minimum=True),
+            "theta3": unit("S below this is Disruptive, at or above it Debilitating.", props["theta3"]["default"], exclusive_minimum=True),
+            "epss_irv": unit("EPSS threshold for an internet-reachable exposure.", props["epss_irv"]["default"]),
+            "epss_non_irv": unit("EPSS threshold for one that is not.", props["epss_non_irv"]["default"]),
+            "multi_agency": {
+                "type": "integer",
+                "enum": [0, 1],
+                "default": props["multi_agency"]["default"],
+                "title": "Default affected-agency flag",
+                "description": "m for a program whose stamps state none; 1 (more than one agency) is the worst case.",
+            },
+            "fedramp_class": {
+                "type": "string",
+                "enum": ["a", "b", "c", "d"],
+                "default": props["fedramp_class"]["default"],
+                "title": "FedRAMP class",
+                "description": "The class the Searches compute deadlines for; d, the strictest, by default.",
+            },
+        },
+    }
+
+
+#: The memo's value of every setting: what a configuration that states every value explicitly carries by default.
+DEFAULT_SETTINGS: dict[str, Any] = pain.memo_defaults()
 
 Cite = tuple[str, str]  # (target entity id, factor)
 
@@ -89,9 +178,11 @@ class StackarmorEvalCollectorError(RuntimeError):
 class StackarmorEvalCollector(CollectorBase):
     """Writes the stackArmor method's end result for every open exposure as a `vdr_evaluation` of scheme `stackarmor`."""
 
-    # No settings and no secret: the plugin seeds its one configuration (grift/run-configuration.grift.json), and the
-    # method's weights and thresholds are its governed defaults.
-    RUN_CONFIGURATION = NOT_CONFIGURABLE
+    # The governed parameters, every one required (explicit over silent defaults). No secret. A configurable
+    # collector's configurations are an operator's (req-tap-cares-runconfig-seed-guard-2): the editor, the API or a
+    # boot profile `configurations` entry, never this plugin's seed.
+    CONFIG_SCHEMA_VERSION: ClassVar[int] = 1
+    CONFIG_SCHEMA: ClassVar[dict[str, Any]] = _settings_schema()
     # One run at a time (req-tap-cares-runconfig-concurrency-1): overlapping runs would race the same evaluations.
     OVERLAP_WITHIN_CONFIGURATION = False
     OVERLAP_ACROSS_CONFIGURATIONS = False
@@ -113,9 +204,14 @@ class StackarmorEvalCollector(CollectorBase):
             )
             raise StackarmorEvalCollectorError("The stackarmor scheme is not registered to this method.")
         policies = self._policies()
+        p = self._parameters()
+        configuration = {
+            "id": str(self.config.run_configuration_entity_id),
+            "history_id": self.config.run_configuration_history_id,
+            "version": self.config.run_configuration_version,
+        }
 
         exposures = open_exposure_rows(self.db_alias)
-        p = pain._with_defaults({})  # noqa: SLF001 - the governed defaults, validated, as the Search uses them
         ids = [x["exposure_id"] for x in exposures]
         backed = backed_factors(ids, scheme=p["evaluation_scheme"], db_alias=self.db_alias)
         scored = pain.score_rows(
@@ -135,9 +231,11 @@ class StackarmorEvalCollector(CollectorBase):
                 "likely_exploitable": row["lev"],
                 "pain": row["pain"],
                 "evaluator": EVALUATOR,
-                "rationale": rationale(row, provenance),
+                "rationale": rationale(row, provenance, p, configuration),
             }
             cites = self._cites(provenance, policies, evidence.get(x["exposure_id"], {}))
+            # The configuration that produced the values backs each factor set (Q145b, `-config-3`).
+            cites |= {(configuration["id"], "pain"), (configuration["id"], "likely_exploitable")}
             for factor in ("pain", "likely_exploitable"):
                 if not any(f == factor for _, f in cites):
                     # Every value the method sets is backed (req-fedramp-20x-vdr-method-3); a gap is a defect here.
@@ -171,6 +269,24 @@ class StackarmorEvalCollector(CollectorBase):
         )
 
     # --- reads -------------------------------------------------------------------------------------------------------
+
+    def _parameters(self) -> dict[str, Any]:
+        """The run's parameters: the configuration's settings for every governed one; nothing from the Search literals."""
+        settings = self.config.settings or {}
+        missing = [k for k in pain.GOVERNED if k not in settings]
+        p = {**pain._with_defaults({}), **{k: settings[k] for k in pain.GOVERNED if k in settings}}  # noqa: SLF001
+        try:
+            if missing:
+                raise PolicyError(f"the configuration does not state {', '.join(missing)}")
+            validate_policy(p)
+        except PolicyError as exc:
+            self.record_error(
+                _SITE_SETTINGS,
+                "SETTINGS_OUT_OF_DOMAIN",
+                f"The run configuration's settings cannot be used: {exc}; nothing was submitted.",
+            )
+            raise StackarmorEvalCollectorError(str(exc)) from exc
+        return p
 
     def _policies(self) -> dict[str, str]:
         found = {
@@ -422,8 +538,26 @@ def exposure_key_of(x: dict[str, Any]) -> tuple[str, ...]:
     return tuple(str(v) for k, v in evaluation_key(x, SCHEME).items() if k != "scheme")
 
 
-def rationale(row: dict[str, Any], provenance: dict[str, Any]) -> str:
-    """A short human-readable why: the inputs and intermediates a reviewer needs to redo the level by hand."""
+def _n(value: Any) -> str:
+    return format(value, "g") if isinstance(value, float) else str(value)
+
+
+def parameters_text(p: dict[str, Any], configuration: dict[str, Any]) -> str:
+    """The configuration revision and every value used, compactly (`req-stackarmor-vdr-config-3`)."""
+    iw, rw = p["impact_weights"], p["requirement_weights"]
+    return (
+        f"Config {configuration['id']} rev {configuration['history_id']} v{configuration['version']}: "
+        f"impact N/L/H {_n(iw['none'])}/{_n(iw['low'])}/{_n(iw['high'])}, "
+        f"requirement L/M/H {_n(rw['low'])}/{_n(rw['medium'])}/{_n(rw['high'])}, "
+        f"u1 {_n(p['u1'])}, u2 {_n(p['u2'])}, theta3 {_n(p['theta3'])}, "
+        f"EPSS IRV/non-IRV {_n(p['epss_irv'])}/{_n(p['epss_non_irv'])}, m default {p['multi_agency']}, "
+        f"class {p['fedramp_class']}."
+    )
+
+
+def rationale(row: dict[str, Any], provenance: dict[str, Any], p: dict[str, Any], configuration: dict[str, Any]) -> str:
+    """A short human-readable why: the inputs and intermediates a reviewer needs to redo the level by hand, and the
+    configuration revision and parameters they were computed with."""
     lev = {
         "evidence": "an evidence-backed factor",
         "kev": "KEV",
@@ -435,5 +569,6 @@ def rationale(row: dict[str, Any], provenance: dict[str, Any]) -> str:
         f"stackArmor {row['pain']}: impact C/I/A {row['c']}/{row['i']}/{row['a']} ({row['impact_source']}); "
         f"requirements CR/IR/AR {row['cr']}/{row['ir']}/{row['ar']} ({row['profile_source']}); "
         f"U {row['u']}, S {row['s']}, {row['word']}; m {row['m']} ({row['multi_agency_source']}). "
-        f"Likely exploitable {'yes' if row['lev'] else 'no'}, from {lev}. Uncapped: the intended-use ceiling is not applied."
+        f"Likely exploitable {'yes' if row['lev'] else 'no'}, from {lev}. Uncapped: the intended-use ceiling is not applied. "
+        + parameters_text(p, configuration)
     )

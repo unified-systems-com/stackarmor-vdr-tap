@@ -83,7 +83,8 @@ def cites(evaluation: Any) -> set[tuple[str, str]]:
 
 
 def policies(evaluation: Any) -> set[str]:
-    return {label for label, _ in cites(evaluation) if not label.startswith(("stackarmor_vdr__", "compliance_core__"))}
+    names = set(sa.MethodPolicy.objects.live().values_list("name", flat=True))
+    return {label for label, _ in cites(evaluation) if label in names}
 
 
 def exposure_ids() -> list[str]:
@@ -174,6 +175,8 @@ class TestCitations:
             ("stackarmor_vdr__archetype", "pain"),
             (VULN, "pain"),
             (VULN, "likely_exploitable"),
+            ("run_configuration", "pain"),
+            ("run_configuration", "likely_exploitable"),
         }
         (exposure_id,) = exposure_ids()
         assert backed_factors([exposure_id], scheme="stackarmor") == {
@@ -241,7 +244,8 @@ class TestCitations:
         evaluation = only()
         assert evaluation.likely_exploitable is False  # the person's evidence overrides KEV (`req-stackarmor-vdr-exposure-3`)
         assert {c for c in cites(evaluation) if c[1] == "likely_exploitable"} == {
-            ("compliance_core__compliance_evidence", "likely_exploitable")
+            ("compliance_core__compliance_evidence", "likely_exploitable"),
+            ("run_configuration", "likely_exploitable"),
         }
 
 
@@ -331,8 +335,8 @@ class TestBoundaries:
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-10")
     def test_the_method_and_its_collector_are_registered(self) -> None:
-        from tap_cares import NOT_CONFIGURABLE
         from tap_cares.registry import collector_registry
+        from tap_cares.run_configuration import check_declaration
 
         method = registered_method("stackarmor")
         assert method is not None
@@ -340,18 +344,7 @@ class TestBoundaries:
         if hasattr(method, "accepts_evidence"):  # the base's v0.3.0 registry (unconditional after the re-pin)
             assert method.accepts_evidence is False
         assert collector_registry.get("stackarmor_vdr:stackarmor_eval") is writer.StackarmorEvalCollector
-        assert writer.StackarmorEvalCollector.RUN_CONFIGURATION is NOT_CONFIGURABLE
-        (batch,) = json.loads((PACKAGE / "grift" / "run-configuration.grift.json").read_text())["batches"]
-        (node,) = batch["nodes"]
-        assert (node["node"]["configurability"], node["node"]["settings"], node["node"]["seeded_by"]) == (
-            "not_configurable",
-            {},
-            "plugin:stackarmor_vdr",
-        )
-        (edge,) = batch["edges"]
-        assert edge["edge"]["to_key"]["key"] == {"collector_registry": "stackarmor_vdr:stackarmor_eval"}
-        manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
-        assert 'run_configuration = "grift/run-configuration.grift.json"' in manifest
+        assert check_declaration(writer.StackarmorEvalCollector).configurable
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-11")
     def test_an_unregistered_scheme_fails_and_writes_nothing(self, collectors: Any, method_registry: Any) -> None:
