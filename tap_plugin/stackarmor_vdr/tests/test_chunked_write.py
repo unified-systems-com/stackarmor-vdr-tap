@@ -46,7 +46,7 @@ def _item(n: int, cites: int, removals: int = 0) -> dict[str, Any]:
 class TestPacking:
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-12")
     def test_a_run_inside_the_bound_is_one_batch(self) -> None:
-        document = StackarmorEvalCollector._document([_item(1, 3), _item(2, 3)], NOW)  # noqa: SLF001
+        (document,) = StackarmorEvalCollector._documents([_item(1, 3), _item(2, 3)], NOW)  # noqa: SLF001
         assert len(document["batches"]) == 1
         assert "part" not in document["batches"][0]["batch_node"]["name"]
 
@@ -54,8 +54,9 @@ class TestPacking:
     def test_batches_stay_inside_the_bound_and_never_split_an_evaluation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(writer, "CHUNK_ROWS", 10)
         items = [_item(n, 3, removals=n % 2) for n in range(7)]  # 5 or 6 rows each
-        document = StackarmorEvalCollector._document(items, NOW)  # noqa: SLF001
-        batches = document["batches"]
+        documents = StackarmorEvalCollector._documents(items, NOW)  # noqa: SLF001
+        assert all(len(d["batches"]) == 1 for d in documents)  # one batch a document
+        batches = [d["batches"][0] for d in documents]
         assert len(batches) == 7  # two never fit in 10
         seen: list[str] = []
         for batch in batches:
@@ -69,15 +70,14 @@ class TestPacking:
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-12")
     def test_an_evaluation_bigger_than_the_bound_is_a_batch_alone(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(writer, "CHUNK_ROWS", 4)
-        document = StackarmorEvalCollector._document([_item(1, 1), _item(2, 9), _item(3, 1)], NOW)  # noqa: SLF001
-        assert [len(b["nodes"]) for b in document["batches"]] == [1, 1, 1]
-        assert len(document["batches"][1]["edges"]) == 10
+        batches = [d["batches"][0] for d in StackarmorEvalCollector._documents([_item(1, 1), _item(2, 9), _item(3, 1)], NOW)]  # noqa: SLF001
+        assert [len(b["nodes"]) for b in batches] == [1, 1, 1]
+        assert len(batches[1]["edges"]) == 10
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-13")
     def test_a_removal_rides_with_its_evaluation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(writer, "CHUNK_ROWS", 6)
-        document = StackarmorEvalCollector._document([_item(1, 2), _item(2, 2, removals=2)], NOW)  # noqa: SLF001
-        first, second = document["batches"]
+        first, second = (d["batches"][0] for d in StackarmorEvalCollector._documents([_item(1, 2), _item(2, 2, removals=2)], NOW))  # noqa: SLF001
         assert "deletes" not in first
         assert [d["from"]["entity_id"] for d in second["deletes"]["edges"]] == ["00000000-0000-7000-a000-000000000002"] * 2
 
@@ -103,3 +103,31 @@ class TestTheRunWritesInParts:
         # Nothing changed, so the next run, chunked or not, sends nothing.
         monkeypatch.setattr(writer, "CHUNK_ROWS", 2000, raising=False)
         assert "No changes" in collectors.evaluate().summary
+
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-14")
+    def test_a_refused_batch_leaves_the_earlier_batches_and_the_next_run_sends_the_rest(
+        self, collectors: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        for path in SEEDS:
+            assert grift_import(json.loads(path.read_text(encoding="utf-8"))).success
+        estate = Estate(kev=True)
+        estate.stamp(archetype="app_tier")
+        second_container(estate, "c2")
+        collectors.expose()
+        monkeypatch.setattr(writer, "CHUNK_ROWS", 1)  # each evaluation its own batch
+        build = StackarmorEvalCollector._documents  # noqa: SLF001
+
+        def refuse_the_second(changed: list[dict[str, Any]], now: datetime.datetime) -> list[dict[str, Any]]:
+            documents = build(changed, now)
+            # An edge to an entity that does not exist: core refuses that batch at validation (strict dangling edges).
+            documents[1]["batches"][0]["edges"][0]["edge"]["to_entity_id"] = "00000000-0000-7000-8000-0000000000ff"
+            return documents
+
+        monkeypatch.setattr(StackarmorEvalCollector, "_documents", staticmethod(refuse_the_second))
+        collectors.evaluate(ok=False)
+        assert len(evaluations()) == 1  # the first batch committed on its own
+
+        monkeypatch.setattr(StackarmorEvalCollector, "_documents", classmethod(build.__func__))
+        job = collectors.evaluate()
+        assert "Sent 1 stackarmor evaluation" in job.summary  # only the one still missing
+        assert len(evaluations()) == 2

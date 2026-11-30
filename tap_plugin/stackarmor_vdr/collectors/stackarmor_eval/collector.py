@@ -263,11 +263,14 @@ class StackarmorEvalCollector(CollectorBase):
             self.record_info(_SITE_NOTHING_TO_DO, "NOTHING_TO_DO", self.summary)
             return
 
-        document = self._document(changed, now)
-        self.submit_grift(document)
+        documents = self._documents(changed, now)
+        for document in documents:
+            # One document per batch: GRIFT validates a whole document before it writes, so a batch refused at
+            # validation would otherwise take the batches beside it down too. A refusal raises and stops the rest.
+            self.submit_grift(document)
         self.summary = (
             f"Sent {len(changed)} stackarmor evaluation(s) of {len(exposures)} open exposure(s) in "
-            f"{len(document['batches'])} batch(es); removed {removed} citation(s) that no longer hold."
+            f"{len(documents)} batch(es); removed {removed} citation(s) that no longer hold."
         )
         self.record_info(
             _SITE_BATCH_SUBMITTED,
@@ -277,7 +280,7 @@ class StackarmorEvalCollector(CollectorBase):
                 "sent": len(changed),
                 "open_exposures": len(exposures),
                 "citations_removed": removed,
-                "batches": len(document["batches"]),
+                "batches": len(documents),
             },
         )
 
@@ -481,14 +484,16 @@ class StackarmorEvalCollector(CollectorBase):
         return chunks
 
     @classmethod
-    def _document(cls, changed: list[dict[str, Any]], now: datetime.datetime) -> dict[str, Any]:
-        """One GRIFT document of one or more batches, each its own transaction (`CHUNK_ROWS`)."""
+    def _documents(cls, changed: list[dict[str, Any]], now: datetime.datetime) -> list[dict[str, Any]]:
+        """GRIFT documents of one batch each, in order, each batch at most `CHUNK_ROWS` rows and its own transaction."""
         evaluated_at = now.isoformat()
         chunks = cls._chunks(changed)
-        batches = [cls._batch(chunk, evaluated_at, part, len(chunks)) for part, chunk in enumerate(chunks, start=1)]
-        document: dict[str, Any] = {"_reserved": {}, "batches": batches}
-        document["metadata"] = build_header(document)
-        return document
+        documents: list[dict[str, Any]] = []
+        for part, chunk in enumerate(chunks, start=1):
+            document: dict[str, Any] = {"_reserved": {}, "batches": [cls._batch(chunk, evaluated_at, part, len(chunks))]}
+            document["metadata"] = build_header(document)
+            documents.append(document)
+        return documents
 
     @staticmethod
     def _batch(chunk: list[dict[str, Any]], evaluated_at: str, part: int, parts: int) -> dict[str, Any]:
