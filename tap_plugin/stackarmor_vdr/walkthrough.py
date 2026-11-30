@@ -143,7 +143,8 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
     )  # fmt: skip
     step(
         "The Profile",
-        f"The owner is rated for how much it needs secrecy, correctness and uptime: {profile_text}, from {source_text}.",
+        (f"With no owner, the component's need for secrecy, correctness and uptime is taken as {profile_text}, from {source_text}."
+         if no_owner else f"The owner is rated for how much it needs secrecy, correctness and uptime: {profile_text}, from {source_text}."),
         f"CR, IR and AR are the system's confidentiality, integrity and availability requirements ({MEMO}, section 7). A stamp states them directly or points at an archetype; a program with no stamp counts as High on all three, because missing classification must not lower PAIN (section 8). "
         + ("For a container, each requirement is the highest of its programs: " + "; ".join(_setters(programs, req)) + "." if container_owner else "")
         + ("With no owner there is no stamp, so all three are High." if no_owner and not programs else "")

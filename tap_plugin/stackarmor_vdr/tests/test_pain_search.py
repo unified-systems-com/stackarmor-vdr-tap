@@ -684,7 +684,7 @@ class TestFindingWalkthrough:
         assert "under None" not in text
         assert "None is a program" not in text
         assert "no owner" in steps["The Finding"]["summary"] and "no owner" in steps["The Owner"]["summary"]
-        assert "container" not in steps["The Profile"]["summary"]
+        assert "container" not in steps["The Profile"]["summary"] and "owner is rated" not in steps["The Profile"]["summary"]
         profile = {i["label"]: i for i in steps["The Profile"]["results"]}
         assert profile["Requirements from"]["value"] == "unclassified" and profile["Requirements from"]["assumed"]
 
