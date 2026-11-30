@@ -29,8 +29,8 @@ PARTS = ("breakdown", "walkthrough")
 FINDING_PANEL_CONFIG_SCHEMA: dict[str, Any] = {
     "description": (
         "Config of a stackarmor_finding panel: which part of the finding's walk-through it draws. The panel reads the one "
-        "stackarmor-finding Search it is linked to by a USES_SEARCH edge; the page passes finding_id, component_id, owner_id "
-        "and container_id in its query string."
+        "stackarmor-finding Search it is linked to by a USES_SEARCH edge; the page passes finding_id and row_key (which reaches "
+        "every row, one with no owner included), or finding_id, component_id, owner_id and container_id, in its query string."
     ),
     "type": "object",
     "additionalProperties": False,

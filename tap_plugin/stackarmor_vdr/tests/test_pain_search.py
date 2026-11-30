@@ -626,10 +626,67 @@ class TestFindingWalkthrough:
         row = one()
         out = self.walk(**{**self.keys(row), "owner_id": "00000000-0000-0000-0000-000000000000"})
         assert out["rows"] == [] and "not_found" in out["warnings"]
-        with pytest.raises(ValueError, match="owner_id"):
+        with pytest.raises(ValueError, match="owner_id must be given, or row_key"):
             self.walk(finding_id=row["finding_id"], component_id=row["component_id"])
+        with pytest.raises(ValueError, match="finding_id"):
+            self.walk(row_key=row["row_key"])
         with pytest.raises(ValueError, match="unknown input"):
             self.walk(**self.keys(row), bogus=1)
+
+    @staticmethod
+    def ownerless(estate: Estate) -> dict[str, Any]:
+        """A finding carried by a host that runs no program: its row has no owner (`owner_kind` none, `owner_id` null)."""
+        vm = _node(C + "host", {"stable_id": "vm", "kind": "virtual_machine"}, dimensions={"tap.computing.host_type": "assert"})
+        lone = estate.finding_on(vm, "f-vm")
+        (row,) = run(entity_id=str(lone.pk))
+        assert (row["owner_kind"], row["owner_id"], row["container_id"]) == ("none", None, None)
+        return row
+
+    @pytest.mark.spec("req-stackarmor-vdr-finding-12")
+    def test_every_row_has_a_row_key_that_reaches_it(self) -> None:
+        estate = Estate()
+        estate.stamp(archetype="app_tier")
+        owned = one()
+        lone = self.ownerless(estate)
+        assert owned["row_key"] and lone["row_key"] and owned["row_key"] != lone["row_key"]
+        for row in (owned, lone):
+            out = self.walk(finding_id=row["finding_id"], row_key=row["row_key"])
+            steps = {r["title"]: r for r in out["rows"] if r["kind"] == "step"}
+            assert len(steps) == 12, out["warnings"]
+            assert steps["The PAIN Level"]["results"][0]["value"] == row["pain"]
+        # The owner form still reaches an owned row, and gives the same walk-through as its row_key.
+        assert self.walk(**self.keys(owned))["rows"] == self.walk(finding_id=owned["finding_id"], row_key=owned["row_key"])["rows"]
+        # A row_key of another finding's row is not this finding's.
+        assert "not_found" in self.walk(finding_id=owned["finding_id"], row_key=lone["row_key"])["warnings"]
+
+    @pytest.mark.spec("req-stackarmor-vdr-finding-12")
+    @pytest.mark.parametrize(
+        ("extra", "message"),
+        [
+            ({"component_id": "c"}, "row_key names the row alone"),
+            ({"owner_id": "o"}, "row_key names the row alone"),
+            ({"container_id": "k"}, "row_key names the row alone"),
+        ],
+    )
+    def test_row_key_is_not_mixed_with_the_owner_form(self, extra: dict[str, Any], message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            self.walk(finding_id="f", row_key="none:c::", **extra)
+
+    @pytest.mark.spec("req-stackarmor-vdr-finding-13")
+    def test_an_ownerless_row_is_told_as_having_no_owner(self) -> None:
+        estate = Estate()
+        lone = self.ownerless(estate)
+        assert lone["profile_source"] == "unclassified" and levels(lone) == ("high", "high", "high")
+        out = self.walk(finding_id=lone["finding_id"], row_key=lone["row_key"])
+        steps = {r["title"]: r for r in out["rows"] if r["kind"] == "step"}
+        text = " ".join(s["summary"] + " " + s["detail"] for s in steps.values())
+        # The report's three: "under None.", "None is a program", requirements "from the programs the container runs".
+        assert "under None" not in text
+        assert "None is a program" not in text
+        assert "no owner" in steps["The Finding"]["summary"] and "no owner" in steps["The Owner"]["summary"]
+        assert "container" not in steps["The Profile"]["summary"] and "owner is rated" not in steps["The Profile"]["summary"]
+        profile = {i["label"]: i for i in steps["The Profile"]["results"]}
+        assert profile["Requirements from"]["value"] == "unclassified" and profile["Requirements from"]["assumed"]
 
     @pytest.mark.spec("req-stackarmor-vdr-finding-10")
     def test_registered_and_read_only(self) -> None:

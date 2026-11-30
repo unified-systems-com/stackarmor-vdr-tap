@@ -337,6 +337,18 @@ def _row_key(row: dict[str, Any]) -> tuple[Any, ...]:
     return (row.get("finding_id"), row.get("component_id"), row.get("owner_id"), row.get("container_id"))
 
 
+def row_key(row: dict[str, Any]) -> str:
+    """The row's place within its finding, as one string that is never empty (`req-stackarmor-vdr-finding-12`).
+
+    Owner kind, component, owner and container, joined with `:`; an absent one is an empty segment. A row with no owner has
+    no `owner_id` (and a finding with no carrier no `component_id`), so a link built from those fields has no value to fill;
+    this key always has one. It is compared whole and never parsed.
+    """
+    return ":".join(
+        "" if v is None else str(v) for v in (row["owner_kind"], row["component_id"], row["owner_id"], row["container_id"])
+    )
+
+
 def exposure_ids_of(reach: list[dict[str, Any]], *, entity_id: str | None, db_alias: str) -> dict[tuple[Any, ...], str]:
     """`{reach row key: exposure id}` for the reach rows that have an open exposure (`req-fedramp-20x-vdr-exposure`).
 
@@ -415,7 +427,9 @@ def score_rows(
             # A container (or an owner the grid could not name) is the reduction of the programs involved.
             involved = [prog["id"] for prog in r["programs"]]
             cr_ir_ar = reduce_profiles([resolved[prog][0] for prog in involved])
-            profile_source = "container"
+            # A row with no owner and no program behind it is nothing's profile: unclassified, as for a program the grid
+            # no longer names; with programs (an exposure degraded to no owner) it is their reduction, as for a container.
+            profile_source = "container" if involved or r["owner_kind"] == "container" else "unclassified"
             stated_all = [resolved[prog][3] for prog in involved] or [None]
             if not involved or any(resolved[prog][1] == "unclassified" for prog in involved):
                 defaults.add(DEFAULT_UNCLASSIFIED)  # no program, or one with no stamp or archetype: High
@@ -463,6 +477,7 @@ def score_rows(
             "owner_kind": r["owner_kind"],
             "owner_id": r["owner_id"],
             "owner": r["owner"],
+            "row_key": row_key(r),
             "scheme": p["scheme"],
             "profile_source": profile_source,
             "impact_source": impact.source,
