@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.7.2...v0.8.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* needs fedramp_20x_vdr v0.4.0. The first run after the upgrade rewrites every stackarmor evaluation and deletes its old citation edges.
+
+### Features
+
+* name documented defaults and the configuration in columns; cite each input once ([0acc79e](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/0acc79eac8e73412c165f298c128edfe9bf9e36f))
+
+
+### Bug Fixes
+
+* pin fedramp_20x_vdr v0.4.0 in the CI record ([fe8a9d5](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/fe8a9d5131d93e7505c1b8b7cbd4ec6f10bedc5f))
+* sweep the retired edges of evaluations a run does not rewrite ([0d0b425](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/0d0b425db8faa265c600c606d1773fc0833f92a8))
+
 ## [0.7.2](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.7.1...v0.7.2) (2026-11-30)
 
 
