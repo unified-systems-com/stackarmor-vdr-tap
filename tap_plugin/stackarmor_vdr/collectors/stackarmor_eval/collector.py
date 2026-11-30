@@ -69,6 +69,13 @@ FINDING_EVIDENCE_EDGE = "CITES_COMPLIANCE_EVIDENCE__compliance_core"
 BATCH_SOURCE = "plugins.stackarmor_vdr.collectors.stackarmor_eval"
 NODE_DIMENSIONS = {"fedramp.rule": "vdr", "vdr.scheme": SCHEME}
 CITE_DIMENSIONS = {"fedramp.rule": "vdr"}
+#: The most rows (nodes, edges and edge deletions) one batch carries. Core takes an advisory lock per natural key a
+#: batch writes and holds them all until the batch commits, in a table of about max_locks_per_transaction x
+#: max_connections slots, so one batch for a whole run fails once the grid is big enough (the field report on
+#: v0.7.0). Each batch is its own transaction. The bound is the one ruled for qualys's chunked write (George,
+#: 2026-11-23, qualys Q36b, `CHUNK_KEYS`), about one lock a row. An evaluation's rows are never split.
+#: WORKAROUND(unified-systems-com/tap#1348): until core offers a chunked submit.
+CHUNK_ROWS = 2000
 
 #: The policy records the collector may cite; every one must be on the grid (`req-stackarmor-vdr-policy-2`).
 POLICY_NAMES = (
@@ -225,7 +232,7 @@ class StackarmorEvalCollector(CollectorBase):
         held, held_cites, held_edges = self._held(ids)
 
         changed: list[dict[str, Any]] = []
-        removals: list[tuple[str, Cite]] = []
+        removed = 0
         for x, (row, provenance) in zip(exposures, scored, strict=True):
             fields = {
                 "likely_exploitable": row["lev"],
@@ -247,25 +254,31 @@ class StackarmorEvalCollector(CollectorBase):
             current = held.get(key)
             if current is not None and self._unchanged(current, fields, cites, held_cites, held_edges, x, opened):
                 continue
-            changed.append({"exposure": x, "fields": fields, "cites": cites})
-            if current is not None:
-                removals.extend((str(current.entity_id), c) for c in sorted(held_cites[str(current.entity_id)] - cites))
+            stale = [] if current is None else [(str(current.entity_id), c) for c in sorted(held_cites[str(current.entity_id)] - cites)]
+            changed.append({"exposure": x, "fields": fields, "cites": cites, "removals": stale})
+            removed += len(stale)
 
         if not changed:
             self.summary = f"No changes: {len(exposures)} open exposure(s), every stackarmor evaluation current."
             self.record_info(_SITE_NOTHING_TO_DO, "NOTHING_TO_DO", self.summary)
             return
 
-        self.submit_grift(self._document(changed, removals, now))
+        document = self._document(changed, now)
+        self.submit_grift(document)
         self.summary = (
-            f"Sent {len(changed)} stackarmor evaluation(s) of {len(exposures)} open exposure(s); "
-            f"removed {len(removals)} citation(s) that no longer hold."
+            f"Sent {len(changed)} stackarmor evaluation(s) of {len(exposures)} open exposure(s) in "
+            f"{len(document['batches'])} batch(es); removed {removed} citation(s) that no longer hold."
         )
         self.record_info(
             _SITE_BATCH_SUBMITTED,
             "BATCH_SUBMITTED",
             self.summary,
-            message_data={"sent": len(changed), "open_exposures": len(exposures), "citations_removed": len(removals)},
+            message_data={
+                "sent": len(changed),
+                "open_exposures": len(exposures),
+                "citations_removed": removed,
+                "batches": len(document["batches"]),
+            },
         )
 
     # --- reads -------------------------------------------------------------------------------------------------------
@@ -447,11 +460,42 @@ class StackarmorEvalCollector(CollectorBase):
     # --- the batch ---------------------------------------------------------------------------------------------------
 
     @staticmethod
-    def _document(changed: list[dict[str, Any]], removals: list[tuple[str, Cite]], now: datetime.datetime) -> dict[str, Any]:
+    def _rows(item: dict[str, Any]) -> int:
+        """The rows one evaluation puts in a batch: the node, its EVALUATES edge, its citations and its removals."""
+        return 2 + len(item["cites"]) + len(item["removals"])
+
+    @classmethod
+    def _chunks(cls, changed: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+        """``changed`` packed in order into batches of at most `CHUNK_ROWS` rows; an evaluation bigger than that is a
+        batch alone, since its edges name it by a ref that means something only inside its own batch."""
+        chunks: list[list[dict[str, Any]]] = []
+        rows = 0
+        for item in changed:
+            size = cls._rows(item)
+            if chunks and rows + size <= CHUNK_ROWS:
+                chunks[-1].append(item)
+                rows += size
+            else:
+                chunks.append([item])
+                rows = size
+        return chunks
+
+    @classmethod
+    def _document(cls, changed: list[dict[str, Any]], now: datetime.datetime) -> dict[str, Any]:
+        """One GRIFT document of one or more batches, each its own transaction (`CHUNK_ROWS`)."""
         evaluated_at = now.isoformat()
+        chunks = cls._chunks(changed)
+        batches = [cls._batch(chunk, evaluated_at, part, len(chunks)) for part, chunk in enumerate(chunks, start=1)]
+        document: dict[str, Any] = {"_reserved": {}, "batches": batches}
+        document["metadata"] = build_header(document)
+        return document
+
+    @staticmethod
+    def _batch(chunk: list[dict[str, Any]], evaluated_at: str, part: int, parts: int) -> dict[str, Any]:
         nodes: list[dict[str, Any]] = []
         edges: list[dict[str, Any]] = []
-        for index, item in enumerate(changed):
+        removals: list[tuple[str, Cite]] = []
+        for index, item in enumerate(chunk):
             x = item["exposure"]
             ref = f"evaluation-{index}"
             name = f"VDR {x.get('name') or x['finding_source_key']}"
@@ -495,7 +539,9 @@ class StackarmorEvalCollector(CollectorBase):
                         },
                     }
                 )
-        title = f"StackArmor VDR evaluations ({len(changed)} sent, {len(removals)} citations removed)"
+            removals.extend(item["removals"])
+        part_text = f", part {part} of {parts}" if parts > 1 else ""
+        title = f"StackArmor VDR evaluations ({len(chunk)} sent, {len(removals)} citations removed{part_text})"
         batch: dict[str, Any] = {
             "batch_entity": {"entity_id": str(uuid.uuid4()), "entity_type": "batch", "name": title, "dimensions": {}},
             "batch_node": {
@@ -503,10 +549,11 @@ class StackarmorEvalCollector(CollectorBase):
                 "name": title,
                 "description": "The stackArmor method's end result for each open exposure whose result changed, as a "
                 "vdr_evaluation of scheme stackarmor with the inputs each factor was computed from, and the removal "
-                "of citations that no longer hold.",
+                "of citations that no longer hold. A large run is written in several batches, each its own "
+                "transaction; an evaluation and its edges are always in one batch.",
                 "description_json": {
                     "format": "tap.stackarmor_vdr.evaluations-v0",
-                    "data": {"sent": len(changed), "citations_removed": len(removals)},
+                    "data": {"sent": len(chunk), "citations_removed": len(removals), "part": part, "parts": parts},
                 },
             },
             "nodes": nodes,
@@ -528,9 +575,7 @@ class StackarmorEvalCollector(CollectorBase):
                     for source, (target, factor) in removals
                 ],
             }
-        document: dict[str, Any] = {"_reserved": {}, "batches": [batch]}
-        document["metadata"] = build_header(document)
-        return document
+        return batch
 
 
 def exposure_key_of(x: dict[str, Any]) -> tuple[str, ...]:
