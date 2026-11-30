@@ -6,7 +6,7 @@ name = "StackArmor VDR"
 description = "The stackArmor deterministic, CVSS-environmental PAIN method for FedRAMP VDR: a finding's N-level and deadline from its CVSS impact, its asset's requirements and its exposure."
 
 depends_on = [
-    { slug = "fedramp_20x_vdr", note = "import dependency: the Searches import reach_rows, reduce_profiles, exposure_column, backed_factors and deadline_hours; the method writer imports open_exposure_rows, evaluation_key and register_method and writes vdr_evaluation nodes with EVALUATES_EXPOSURE and CITES_METHOD_INPUT edges. Floor v0.3.0: the first release with the per-exposure method contract." },
+    { slug = "fedramp_20x_vdr", note = "import dependency: the Searches import reach_rows, reduce_profiles, exposure_column, backed_factors and deadline_hours; the method writer imports open_exposure_rows, evaluation_key and register_method and writes vdr_evaluation nodes with EVALUATES_EXPOSURE and CITES_INPUT edges and the method_defaults and run-configuration columns. Floor v0.4.0: the first release with those columns, CITES_INPUT and documented_defaults (Q162)." },
     { slug = "computing_core", note = "vocabulary dependency: PROFILES_PROGRAM targets computing_core__program and stackarmor-assets follows RUNS_PROGRAM. Floor v0.13.0: the first release that keys program by (runs_on, program_name, path, entry), so the base's exposures reference a program owner." },
     { slug = "compliance_core", note = "import dependency: the Searches read compliance_core vulnerability facts (CVSS vector, KEV, EPSS) from compliance_vulnerability nodes. v0.8.7 is the floor of the base." },
 ]
@@ -42,4 +42,4 @@ stackarmor-finding = "tap_plugin.stackarmor_vdr.searches.finding.stackarmor_find
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "56a19cfc6bcc900db8b81bfc9457a4703c642b791486ae3c854397d3d36e0e93"
+sha256 = "527c8d3a47bf6570f4dca1b36022f4f861d4012cbc4d3ff495ac782d400c569e"

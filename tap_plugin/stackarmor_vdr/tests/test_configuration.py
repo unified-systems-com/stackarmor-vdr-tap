@@ -19,11 +19,11 @@ from tap_cares.services.run_configuration import RunConfigurationRefused
 from tap_grid.gryphon import read_scope
 from tap_grid.models import Entity
 
-from .test_method_writer import SEEDS, cites, evaluations, only, second_container
+from .test_method_writer import SEEDS, evaluations, only, second_container
 from .test_pain_search import Estate
 
 PACKAGE = Path(pain.__file__).parents[1]
-CITES = "CITES_METHOD_INPUT__fedramp_20x_vdr"
+CITES = "CITES_INPUT__fedramp_20x_vdr"
 MEMO = {
     "impact_weights": {"none": 0, "low": 0.22, "high": 0.56},
     "requirement_weights": {"low": 0.5, "medium": 1.0, "high": 1.5},
@@ -58,15 +58,15 @@ def search(**inputs: Any) -> dict[str, Any]:
     return pain.stackarmor_pain(None, inputs, db_alias="default")  # type: ignore[arg-type]
 
 
-def config_targets(evaluation: Any) -> set[tuple[str, str]]:
-    edges = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(
-        edge_type=CITES, from_entity_id=evaluation.entity_id
-    )
-    return {
-        (str(t), props["factor"])
-        for t, props in edges.values_list("to_entity_id", "properties")
-        if Entity.objects.get(pk=t).entity_type == "run_configuration"
-    }
+def recorded_configuration(evaluation: Any) -> tuple[str, int]:
+    """The configuration the evaluation records in its columns (George, Q162b): id and version."""
+    return str(evaluation.run_configuration_id), evaluation.run_configuration_version
+
+
+def config_edges(evaluation: Any) -> int:
+    """Edges from the evaluation to any run configuration: none, the configuration is a column."""
+    edges = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(from_entity_id=evaluation.entity_id)
+    return sum(1 for t in edges.values_list("to_entity_id", flat=True) if Entity.objects.get(pk=t).entity_type == "run_configuration")
 
 
 class TestSchema:
@@ -136,7 +136,7 @@ class TestTheRunUsesItsSettings:
         assert only().pain == "N3"  # m 0 from the configuration
 
     @pytest.mark.spec("req-stackarmor-vdr-config-3")
-    def test_the_rationale_records_the_revision_and_values_and_the_configuration_is_cited(self, collectors: Any) -> None:
+    def test_the_rationale_records_the_revision_and_values_and_the_columns_the_configuration(self, collectors: Any) -> None:
         Estate(kev=True).stamp(archetype="app_tier")
         collectors.expose()
         collectors.evaluate()
@@ -147,7 +147,8 @@ class TestTheRunUsesItsSettings:
         assert f"Config {config.entity_id} rev {history.history_id} v{version}:" in evaluation.rationale
         assert "impact N/L/H 0/0.22/0.56, requirement L/M/H 0.5/1/1.5, u1 0.28, u2 0.56, theta3 0.933" in evaluation.rationale
         assert "EPSS IRV/non-IRV 0.2/0.55, m default 1, class d." in evaluation.rationale
-        assert config_targets(evaluation) == {(str(config.entity_id), "pain"), (str(config.entity_id), "likely_exploitable")}
+        assert recorded_configuration(evaluation) == (str(config.entity_id), version)
+        assert config_edges(evaluation) == 0
 
     @pytest.mark.spec("req-stackarmor-vdr-config-3")
     def test_a_settings_change_re_sends_every_affected_evaluation(self, collectors: Any) -> None:
@@ -169,16 +170,16 @@ class TestTheRunUsesItsSettings:
         assert collectors.evaluate().summary.startswith("No changes")
 
     @pytest.mark.spec("req-stackarmor-vdr-config-3")
-    def test_another_configuration_moves_the_citation(self, collectors: Any) -> None:
+    def test_another_configuration_is_recorded_instead(self, collectors: Any) -> None:
         Estate(kev=True).stamp(archetype="app_tier")
         collectors.expose()
         collectors.evaluate()
         other = collectors.configure(settings(), name="other")
         collectors.evaluate(configuration=other)
         evaluation = only()
-        assert config_targets(evaluation) == {(str(other.entity_id), "pain"), (str(other.entity_id), "likely_exploitable")}
+        assert recorded_configuration(evaluation) == (str(other.entity_id), Entity.objects.get(pk=other.entity_id).version)
         assert f"Config {other.entity_id} " in evaluation.rationale
-        assert {label for label, _ in cites(evaluation)} >= {"run_configuration"}
+        assert config_edges(evaluation) == 0
 
 
 class TestSearchDefaults:

@@ -39,7 +39,8 @@ SEEDS = (
 )
 EVALUATES = "EVALUATES_EXPOSURE__fedramp_20x_vdr"
 KEY = ("finding_source", "finding_source_key", "component_ref", "owner_kind", "owner_ref", "container_ref")
-CITES = "CITES_METHOD_INPUT__fedramp_20x_vdr"
+CITES = "CITES_INPUT__fedramp_20x_vdr"
+RETIRED = "CITES_METHOD_INPUT__fedramp_20x_vdr"
 
 pytestmark = pytest.mark.django_db(transaction=True, databases=["default", "search_readonly"])
 
@@ -69,22 +70,35 @@ def only() -> Any:
     return evaluation
 
 
-def cites(evaluation: Any) -> set[tuple[str, str]]:
-    """`(target entity type or policy name, factor)` for every live citation of the evaluation."""
-    out: set[tuple[str, str]] = set()
+def input_edges(evaluation: Any) -> list[tuple[str, list[str]]]:
+    """`(target entity type, factors)` for every live CITES_INPUT edge of the evaluation, one per input."""
     edges = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(
         edge_type=CITES, from_entity_id=evaluation.entity_id
     )
-    for target, properties in edges.values_list("to_entity_id", "properties"):
-        policy = sa.MethodPolicy.objects.live().filter(entity_id=target).first()
-        label = policy.name if policy else Entity.objects.get(pk=target).entity_type
-        out.add((label, properties["factor"]))
+    return sorted(
+        (Entity.objects.get(pk=target).entity_type, sorted(properties["factors"]))
+        for target, properties in edges.values_list("to_entity_id", "properties")
+    )
+
+
+def cites(evaluation: Any) -> set[tuple[str, str]]:
+    """`(target entity type or documented default name, factor)` for everything backing the evaluation's factors: its
+    CITES_INPUT edges, and the defaults named in its `method_defaults` column."""
+    out = {(label, factor) for label, factors in input_edges(evaluation) for factor in factors}
+    for factor, names in (evaluation.method_defaults or {}).items():
+        out.update((name, factor) for name in names)
     return out
 
 
 def policies(evaluation: Any) -> set[str]:
-    names = set(sa.MethodPolicy.objects.live().values_list("name", flat=True))
-    return {label for label, _ in cites(evaluation) if label in names}
+    """The documented defaults the evaluation names (the `method_defaults` column)."""
+    return {name for names in (evaluation.method_defaults or {}).values() for name in names}
+
+
+def edges_to(entity_type: str) -> int:
+    """Every live edge, of any type, pointing at a node of `entity_type`: zero for the policy and configuration nodes."""
+    ids = list(Entity.objects.filter(entity_type=entity_type).values_list("pk", flat=True))
+    return read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(to_entity_id__in=ids).count()
 
 
 def exposure_ids() -> list[str]:
@@ -182,9 +196,13 @@ class TestCitations:
             ("stackarmor_vdr__archetype", "pain"),
             (VULN, "pain"),
             (VULN, "likely_exploitable"),
-            ("run_configuration", "pain"),
-            ("run_configuration", "likely_exploitable"),
         }
+        # One edge per input: the vulnerability, which backs both factors, is cited once (George, Q162c).
+        assert input_edges(evaluation) == [
+            ("compliance_core__compliance_vulnerability", ["likely_exploitable", "pain"]),
+            ("stackarmor_vdr__archetype", ["pain"]),
+            ("stackarmor_vdr__asset_profile", ["pain"]),
+        ]
         (exposure_id,) = exposure_ids()
         assert backed_factors([exposure_id], scheme="stackarmor") == {
             exposure_id: {"likely_exploitable": True, "internet_reachable": None, "pain": "N4"}
@@ -252,7 +270,6 @@ class TestCitations:
         assert evaluation.likely_exploitable is False  # the person's evidence overrides KEV (`req-stackarmor-vdr-exposure-3`)
         assert {c for c in cites(evaluation) if c[1] == "likely_exploitable"} == {
             ("compliance_core__compliance_evidence", "likely_exploitable"),
-            ("run_configuration", "likely_exploitable"),
         }
 
 
@@ -375,3 +392,90 @@ class TestBoundaries:
         assert any(e.get("message_code") == "POLICY_MISSING" for e in job.results["error"])
         assert evaluations() == []
 
+
+
+class TestColumnsNotEdges:
+    """George, Q162: documented defaults and the configuration are columns; one input edge per input; old edges go."""
+
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-5")
+    @pytest.mark.spec("req-stackarmor-vdr-config-3")
+    def test_no_edge_reaches_a_policy_record_or_the_configuration(self, collectors: Any) -> None:
+        estate = Estate(vector=None, kev=None, epss=None)  # every value rests on a default
+        second_container(estate)
+        collectors.expose()
+        collectors.evaluate()
+        got = evaluations()
+        assert len(got) == 2
+        assert edges_to("stackarmor_vdr__method_policy") == 0
+        assert edges_to("run_configuration") == 0
+        config = collectors.configuration
+        version = Entity.objects.get(pk=config.entity_id).version
+        for evaluation in got:
+            assert evaluation.method_defaults == {
+                "pain": ["missing_vector_is_high", "unclassified_is_high", "unstated_agency_flag_is_one"],
+                "likely_exploitable": ["unobserved_is_likely_exploitable"],
+            }
+            assert (str(evaluation.run_configuration_id), evaluation.run_configuration_version) == (str(config.entity_id), version)
+        # Resting on defaults alone, every factor still reads as backed.
+        backed = backed_factors(exposure_ids(), scheme="stackarmor")
+        assert all(b["pain"] == "N5" and b["likely_exploitable"] is True for b in backed.values())
+
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-4")
+    def test_each_input_is_cited_once_with_its_factors(self, collectors: Any) -> None:
+        Estate(kev=True).stamp(archetype="app_tier", multi_agency=1)
+        collectors.expose()
+        collectors.evaluate()
+        edges = input_edges(only())
+        assert len(edges) == len({label for label, _ in edges})  # one edge per input
+        assert (VULN, ["likely_exploitable", "pain"]) in edges
+
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-15")
+    def test_an_evaluation_in_the_old_shape_is_rewritten_once_and_its_old_edges_deleted(self, collectors: Any) -> None:
+        estate = Estate(kev=True)
+        estate.stamp(archetype="app_tier", multi_agency=1)
+        collectors.expose()
+        collectors.evaluate()
+        evaluation = only()
+        # The shape v0.7.2 wrote: one edge per factor, to the vulnerability, a policy record and the configuration.
+        target = Entity.objects.get(pk=evaluation.entity_id)
+        policy = Entity.objects.get(pk=sa.MethodPolicy.objects.live().get(name="unclassified_is_high").entity_id)
+        config = Entity.objects.get(pk=collectors.configuration.entity_id)
+        for to, factor in ((estate.vuln, "pain"), (estate.vuln, "likely_exploitable"), (policy, "pain"), (config, "pain")):
+            create_edge(target, to, RETIRED, {"factor": factor})
+        version = target.version
+
+        job = collectors.evaluate()
+        assert "Sent 1 stackarmor evaluation" in job.summary and "removed 4 citation(s)" in job.summary
+        retired = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(
+            edge_type=RETIRED, from_entity_id=evaluation.entity_id
+        )
+        assert retired.count() == 0
+        assert Entity.objects.get(pk=evaluation.entity_id).version > version
+        assert edges_to("stackarmor_vdr__method_policy") == 0 and edges_to("run_configuration") == 0
+        assert "No changes" in collectors.evaluate().summary  # rewritten once, then current
+
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-15")
+    def test_a_closed_exposures_old_edges_are_swept_without_a_rewrite(self, collectors: Any) -> None:
+        """Codex on PR #47: an evaluation the run does not rewrite still loses its retired edges."""
+        estate = Estate(kev=True)
+        estate.stamp(archetype="app_tier", multi_agency=1)
+        collectors.expose()
+        collectors.evaluate()
+        evaluation = only()
+        target = Entity.objects.get(pk=evaluation.entity_id)
+        policy = Entity.objects.get(pk=sa.MethodPolicy.objects.live().get(name="unclassified_is_high").entity_id)
+        for to, factor in ((estate.vuln, "pain"), (policy, "pain")):
+            create_edge(target, to, RETIRED, {"factor": factor})
+        assert patch_node(estate.finding.pk, {"status": "resolved"}).success
+        collectors.expose()
+        assert not exposure_ids()  # the exposure is closed, so this run rewrites nothing
+        version = Entity.objects.get(pk=evaluation.entity_id).version
+
+        job = collectors.evaluate()
+        assert "removed 2 citation(s)" in job.summary
+        retired = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(
+            edge_type=RETIRED, from_entity_id=evaluation.entity_id
+        )
+        assert retired.count() == 0 and edges_to("stackarmor_vdr__method_policy") == 0
+        assert Entity.objects.get(pk=evaluation.entity_id).version == version  # left as it is, only swept
+        assert "No changes" in collectors.evaluate().summary
