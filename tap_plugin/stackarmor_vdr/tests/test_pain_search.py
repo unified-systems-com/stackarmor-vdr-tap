@@ -160,6 +160,29 @@ class TestRow:
         assert (row["lev"], row["irv"], row["column"]) == (True, True, "lev_irv")
         assert row["deadline_hours"] == deadline_hours("b", row["pain"], "lev_irv")
 
+    @pytest.mark.spec("req-stackarmor-vdr-search-17")
+    def test_the_deadline_is_read_once_per_cell_and_fresh_on_every_call(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        estate = Estate(kev=True)
+        estate.stamp(archetype="app_tier")
+        for n in range(2, 7):
+            estate.finding_on(estate.dep, f"f{n}")  # six rows, one (class, level, column) cell
+        reads: list[tuple[str, str, str]] = []
+
+        def counted(fedramp_class: str, level: str, column: str, *, db_alias: str = "default") -> int | None:
+            reads.append((fedramp_class, level, column))
+            return deadline_hours(fedramp_class, level, column, db_alias=db_alias)
+
+        monkeypatch.setattr(pain, "deadline_hours", counted)
+        rows = run(fedramp_class="b")
+        assert len(rows) == 6 and len({(r["pain"], r["column"]) for r in rows}) == 1
+        assert len(reads) == 1  # one read for the cell, not one per row
+        # The memo lasts one call: an edited timeframe row is what the next call reads.
+        row = rows[0]
+        timeframe = vdr.VdrTimeframe.objects.live().get(rule="VDR-TFR-PVR", fedramp_class="b", pain=row["pain"], exposure=row["column"])
+        patch_node(timeframe.entity_id, {"hours": int(timeframe.hours) + 1})
+        assert {r["deadline_hours"] for r in run(fedramp_class="b")} == {int(timeframe.hours) + 1}
+        assert len(reads) == 2
+
     @pytest.mark.spec("req-stackarmor-vdr-search-4")
     def test_the_agency_flag_is_an_input_and_assumed_visibly(self) -> None:
         Estate().stamp(archetype="app_tier")

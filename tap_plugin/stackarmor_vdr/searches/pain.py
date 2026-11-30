@@ -387,6 +387,17 @@ def score_rows(
     types = _entity_types(
         {x for r in reach for x in (r["owner_id"], r["component_id"], r["container_id"]) if x}, db_alias=db_alias
     )
+    # The deadline depends only on (class, level, column), so it is read once per distinct cell in this call, not once
+    # per row: at most a few dozen reads where a production grid has tens of thousands of rows. The memo lives only as
+    # long as this call, so an edited timeframe row is read fresh by the next call (no process-lifetime cache).
+    deadlines: dict[tuple[str, str, str], int | None] = {}
+
+    def deadline(fedramp_class: str, level: str, column: str) -> int | None:
+        cell = (fedramp_class, level, column)
+        if cell not in deadlines:
+            deadlines[cell] = deadline_hours(fedramp_class, level, column, db_alias=db_alias)
+        return deadlines[cell]
+
     rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for r, backed in zip(reach, factors, strict=True):
         defaults: set[str] = set()
@@ -474,7 +485,7 @@ def score_rows(
             "column": column,
             "fedramp_class": p["fedramp_class"],
             "uncapped": True,  # the intended-use ceiling is not applied (`req-stackarmor-vdr-search-15`)
-            "deadline_hours": deadline_hours(p["fedramp_class"], result.pain, column, db_alias=db_alias),
+            "deadline_hours": deadline(p["fedramp_class"], result.pain, column),
         }
         provenance = {
             "inputs": inputs,
