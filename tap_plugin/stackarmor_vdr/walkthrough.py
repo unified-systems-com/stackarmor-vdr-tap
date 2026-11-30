@@ -91,6 +91,14 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
     req = (row["cr"], row["ir"], row["ar"])
     products = [Decimal(str(iw[a])) * Decimal(str(rw[b])) for a, b in zip(impact, req, strict=True)]
     container_owner = row["owner_kind"] == "container"
+    no_owner = row["owner_kind"] == "none"
+    # Where the profile came from, in words: a row with no owner that is still scored from programs (an exposure the base
+    # degraded to no owner) reads them from that exposure, not from a container.
+    source_text = (
+        "the programs its exposure names"
+        if no_owner and row["profile_source"] == "container"
+        else SOURCE_TEXT.get(row["profile_source"], row["profile_source"])
+    )
     assumed_list = _assumptions(row, extra)
     profile_assumed = row["profile_source"] in ("unclassified",) or any(p["source"] == "unclassified" for p in programs)
     impact_assumed = row["impact_source"] == "assumed"
@@ -115,7 +123,7 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
 
     step(
         "The Finding",
-        f"{cve} is a flaw in {row['component']} ({row.get('component_type') or 'component'}). This page follows that one flaw on that one component under {row['owner']}.",
+        f"{cve} is a flaw in {row['component']} ({row.get('component_type') or 'component'}). This page follows that one flaw on that one component" + (", which the grid ties to no owner." if no_owner else f" under {row['owner']}."),
         "A finding is one vulnerability observed on one component. The same flaw on another component, or the same component under another owner, is a different row with its own answer, so the unit of measurement here is the vulnerability, the component and the owner together. Nothing on this page is stored: the Search computes it when the page loads.",
         [_item("Vulnerability", cve), _item("Title", vuln.get("title")), _item("Component", row["component"]),
          _item("Component type", row.get("component_type"))],
@@ -124,16 +132,21 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
     step(
         "The Owner",
         (f"No single program owns the component here, so the owner is the container {row['owner']}, standing for {len(programs)} programs."
-         if container_owner else f"{row['owner']} is a program that runs the component, so its profile decides the requirements."),
-        "The grid ties a component to a program that loads or requires it. Where it ties the component only to the container that runs it, the container is the owner and the requirements are taken from every program the container runs (step 3). The owner is a fact read from the grid, not a judgement.",
-        [_item("Owner", row["owner"]), _item("Owner kind", row["owner_kind"]), _item("Container", row.get("container"))],
+         if container_owner else
+         ("The grid ties the component to no program and no container, so there is no owner and no stamp to read."
+          if no_owner and not programs else
+          f"The grid no longer ties the component to an owner, so the requirements are taken from the {len(programs)} programs its exposure names.")
+         if no_owner else f"{row['owner']} is a program that runs the component, so its profile decides the requirements."),
+        "The grid ties a component to a program that loads or requires it. Where it ties the component only to the container that runs it, the container is the owner and the requirements are taken from every program the container runs (step 3). Where it ties the component to neither, as for a host's own packages before any program is stamped, there is no owner and the requirements are the conservative default (step 3). The owner is a fact read from the grid, not a judgement.",
+        [_item("Owner", "none" if no_owner else row["owner"], no_owner), _item("Owner kind", row["owner_kind"]), _item("Container", row.get("container"))],
         [_item("Programs behind the owner", ", ".join(p["name"] for p in programs) or "none")],
     )  # fmt: skip
     step(
         "The Profile",
-        f"The owner is rated for how much it needs secrecy, correctness and uptime: {profile_text}, from {SOURCE_TEXT.get(row['profile_source'], row['profile_source'])}.",
+        f"The owner is rated for how much it needs secrecy, correctness and uptime: {profile_text}, from {source_text}.",
         f"CR, IR and AR are the system's confidentiality, integrity and availability requirements ({MEMO}, section 7). A stamp states them directly or points at an archetype; a program with no stamp counts as High on all three, because missing classification must not lower PAIN (section 8). "
         + ("For a container, each requirement is the highest of its programs: " + "; ".join(_setters(programs, req)) + "." if container_owner else "")
+        + ("With no owner there is no stamp, so all three are High." if no_owner and not programs else "")
         + " Weights: " + " / ".join(f"{k.title()} {v}" for k, v in rw.items()) + ".",
         [_item(p["name"], f"{_lv(p['levels'][0])} / {_lv(p['levels'][1])} / {_lv(p['levels'][2])} ({p['source']})", p["source"] == "unclassified") for p in programs]
         or [_item("Stamp", "none", True)],

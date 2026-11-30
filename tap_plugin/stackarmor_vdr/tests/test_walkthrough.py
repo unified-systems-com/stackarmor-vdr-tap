@@ -97,7 +97,7 @@ class TestShape:
 
 class TestText:
     @pytest.mark.spec("req-stackarmor-vdr-finding-7")
-    @pytest.mark.parametrize("variant", ["program", "container", "assumed"])
+    @pytest.mark.parametrize("variant", ["program", "container", "assumed", "no_owner"])
     def test_the_summaries_fit_one_page(self, variant: str) -> None:
         row = row_for((H, H, H), (M, M, M), 1)
         ex = extra()
@@ -105,6 +105,9 @@ class TestText:
             row["owner_kind"] = "container"
             row["profile_source"] = "container"
             ex["programs"] = [{"name": f"prog{n}", "levels": (M, M, M), "source": "archetype", "m": 1} for n in range(3)]
+        if variant == "no_owner":
+            row.update(owner_kind="none", owner=None, container=None, profile_source="unclassified", cr=H, ir=H, ar=H)
+            ex["programs"] = []
         if variant == "assumed":
             row.update(impact_source="assumed", multi_agency_source="assumed", profile_source="unclassified")
             ex["vuln"] = {**ex["vuln"], "kev": None, "epss": None, "vector": None}
