@@ -29,8 +29,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/fedramp-20x-vdr-tap",
-          "rev": "v0.3.0",
-          "commit": "25f480e32cdce7dcbabc2b52e37413d96c87548f"
+          "rev": "v0.4.0",
+          "commit": "a66f08025de09eee250ae59c27fc2b1711dff253"
         }
       },
       {
