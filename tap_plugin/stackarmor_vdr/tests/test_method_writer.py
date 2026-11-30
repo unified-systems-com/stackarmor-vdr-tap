@@ -453,3 +453,29 @@ class TestColumnsNotEdges:
         assert Entity.objects.get(pk=evaluation.entity_id).version > version
         assert edges_to("stackarmor_vdr__method_policy") == 0 and edges_to("run_configuration") == 0
         assert "No changes" in collectors.evaluate().summary  # rewritten once, then current
+
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-15")
+    def test_a_closed_exposures_old_edges_are_swept_without_a_rewrite(self, collectors: Any) -> None:
+        """Codex on PR #47: an evaluation the run does not rewrite still loses its retired edges."""
+        estate = Estate(kev=True)
+        estate.stamp(archetype="app_tier", multi_agency=1)
+        collectors.expose()
+        collectors.evaluate()
+        evaluation = only()
+        target = Entity.objects.get(pk=evaluation.entity_id)
+        policy = Entity.objects.get(pk=sa.MethodPolicy.objects.live().get(name="unclassified_is_high").entity_id)
+        for to, factor in ((estate.vuln, "pain"), (policy, "pain")):
+            create_edge(target, to, RETIRED, {"factor": factor})
+        assert patch_node(estate.finding.pk, {"status": "resolved"}).success
+        collectors.expose()
+        assert not exposure_ids()  # the exposure is closed, so this run rewrites nothing
+        version = Entity.objects.get(pk=evaluation.entity_id).version
+
+        job = collectors.evaluate()
+        assert "removed 2 citation(s)" in job.summary
+        retired = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(
+            edge_type=RETIRED, from_entity_id=evaluation.entity_id
+        )
+        assert retired.count() == 0 and edges_to("stackarmor_vdr__method_policy") == 0
+        assert Entity.objects.get(pk=evaluation.entity_id).version == version  # left as it is, only swept
+        assert "No changes" in collectors.evaluate().summary

@@ -270,12 +270,24 @@ class StackarmorEvalCollector(CollectorBase):
             changed.append({"exposure": x, "fields": fields, "cites": cites, "removals": stale})
             removed += len(stale)
 
-        if not changed:
+        # An evaluation this run does not rewrite (its exposure closed) still loses its retired edges (Q162c), so no
+        # old edge keeps a policy record or the configuration a super-node.
+        rewritten = {str(held[exposure_key_of(x)].entity_id) for x in exposures if exposure_key_of(x) in held}
+        sweep = [
+            removal
+            for evaluation_id in sorted(held_retired)
+            if evaluation_id not in rewritten
+            for removal in self._stale(evaluation_id, {}, {}, held_retired)
+        ]
+        removed += len(sweep)
+
+        if not changed and not sweep:
             self.summary = f"No changes: {len(exposures)} open exposure(s), every stackarmor evaluation current."
             self.record_info(_SITE_NOTHING_TO_DO, "NOTHING_TO_DO", self.summary)
             return
 
-        documents = self._documents(changed, now)
+        documents = self._documents(changed, now) if changed else []
+        documents += self._sweep_documents(sweep)
         for document in documents:
             # One document per batch: GRIFT validates a whole document before it writes, so a batch refused at
             # validation would otherwise take the batches beside it down too. A refusal raises and stops the rest.
@@ -549,6 +561,38 @@ class StackarmorEvalCollector(CollectorBase):
         documents: list[dict[str, Any]] = []
         for part, chunk in enumerate(chunks, start=1):
             document: dict[str, Any] = {"_reserved": {}, "batches": [cls._batch(chunk, evaluated_at, part, len(chunks))]}
+            document["metadata"] = build_header(document)
+            documents.append(document)
+        return documents
+
+    @staticmethod
+    def _sweep_documents(sweep: list[Removal]) -> list[dict[str, Any]]:
+        """Delete-only documents, at most `CHUNK_ROWS` deletions each, for the retired edges of evaluations this run
+        does not rewrite (a closed exposure's). Sent after the rewrites."""
+        documents: list[dict[str, Any]] = []
+        for start in range(0, len(sweep), CHUNK_ROWS):
+            part = sweep[start : start + CHUNK_ROWS]
+            title = f"StackArmor VDR retired citations removed ({len(part)})"
+            batch = {
+                "batch_entity": {"entity_id": str(uuid.uuid4()), "entity_type": "batch", "name": title, "dimensions": {}},
+                "batch_node": {
+                    "source": BATCH_SOURCE,
+                    "name": title,
+                    "description": "The retired per-factor CITES_METHOD_INPUT edges of stackarmor evaluations this run "
+                    "did not rewrite (their exposure is closed), removed so no old edge keeps a policy record or the "
+                    "configuration a super-node (George, Q162c).",
+                    "description_json": {"format": "tap.stackarmor_vdr.evaluations-v0", "data": {"citations_removed": len(part)}},
+                },
+                "nodes": [],
+                "edges": [],
+                "deletes": {
+                    "on_missing": "warn",
+                    "on_tombstoned": "ignore",
+                    "nodes": [],
+                    "edges": [_removal(removal) for removal in part],
+                },
+            }
+            document: dict[str, Any] = {"_reserved": {}, "batches": [batch]}
             document["metadata"] = build_header(document)
             documents.append(document)
         return documents
