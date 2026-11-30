@@ -38,8 +38,11 @@ def _item(n: int, cites: int, removals: int = 0) -> dict[str, Any]:
             "container_ref": "h",
         },
         "fields": {"pain": "N4", "likely_exploitable": True, "evaluator": "stackarmor_vdr", "rationale": "r"},
-        "cites": {(f"00000000-0000-7000-9000-{n:06d}{i:06d}", "pain") for i in range(cites)},
-        "removals": [(f"00000000-0000-7000-a000-{n:012d}", (f"00000000-0000-7000-b000-{i:012d}", "pain")) for i in range(removals)],
+        "cites": {f"00000000-0000-7000-9000-{n:06d}{i:06d}": frozenset({"pain"}) for i in range(cites)},
+        "removals": [
+            (writer.RETIRED_METHOD_INPUT_EDGE, f"00000000-0000-7000-a000-{n:012d}", f"00000000-0000-7000-b000-{i:012d}", "pain")
+            for i in range(removals)
+        ],
     }
 
 

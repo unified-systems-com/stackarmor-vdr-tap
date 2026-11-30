@@ -35,6 +35,7 @@ class StackarmorVdrConfig(TapPluginConfig):
             COLLECTOR_KEY,
             COLLECTOR_SCOPE,
             EVALUATOR,
+            POLICY_NAMES,
             SCHEME,
             StackarmorEvalCollector,
         )
@@ -61,4 +62,7 @@ class StackarmorVdrConfig(TapPluginConfig):
             evaluator=EVALUATOR,
             collector=(COLLECTOR_SCOPE, COLLECTOR_KEY),
             accepts_evidence=False,
+            # The names its evaluations may put in `method_defaults` (req-stackarmor-vdr-method-writer-5): the four seeded
+            # method_policy records' names (req-stackarmor-vdr-policy).
+            documented_defaults=POLICY_NAMES,
         )

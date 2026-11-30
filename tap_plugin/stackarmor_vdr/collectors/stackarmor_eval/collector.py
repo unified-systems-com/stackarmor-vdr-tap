@@ -4,16 +4,21 @@ A derived collector (``req-stackarmor-vdr-method-writer``). Its input is the gri
 ``fedramp_20x_vdr`` keeps (``open_exposure_rows``), scores each with the method's own maths, exactly as ``stackarmor-pain``
 scores the reach row the exposure stands for (``searches.pain.score_rows``), and writes the end result in the base's one
 shape (``req-fedramp-20x-vdr-method``): ``pain`` (the N-level), ``likely_exploitable`` (LEV), ``evaluator``,
-``evaluated_at`` (the run time) and a short ``rationale``, with the ``EVALUATES_EXPOSURE`` edge and a
-``CITES_METHOD_INPUT`` edge, per factor it sets, to each record it computed that factor from:
+``evaluated_at`` (the run time) and a short ``rationale``, with the ``EVALUATES_EXPOSURE`` edge and one ``CITES_INPUT``
+edge to each record it computed from, listing the factors that record backs:
 
-- ``pain``: the stamps (``asset_profile``) and archetypes it read for the programs involved, the
-  ``compliance_vulnerability`` whose CVSS vector gave the impact, and the method's own ``method_policy`` record for each
-  documented default the level rests on (an unclassified asset is High, a missing vector is High, an unstated agency
-  flag is 1);
-- ``likely_exploitable``: the vulnerability whose KEV or EPSS decided it, the ``compliance_evidence`` behind the ``max``
-  evaluation's evidence-backed factor that overrode them (or whose backed reachability set the EPSS threshold), and the
-  ``unobserved_is_likely_exploitable`` policy record when an absent reading made it true.
+- ``pain``: the stamps (``asset_profile``) and archetypes it read for the programs involved, and the
+  ``compliance_vulnerability`` whose CVSS vector gave the impact;
+- ``likely_exploitable``: the vulnerability whose KEV or EPSS decided it (the same edge as ``pain`` when both use it), and
+  the ``compliance_evidence`` behind the ``max`` evaluation's evidence-backed factor that overrode them (or whose backed
+  reachability set the EPSS threshold).
+
+The documented defaults a value rests on (an unclassified asset is High, a missing vector is High, an unstated agency
+flag is 1, an unobserved KEV or EPSS is likely exploitable) are named, per factor, in the evaluation's
+``method_defaults`` column, and the run configuration in ``run_configuration_id`` and ``run_configuration_version``:
+columns, not edges to the same few nodes from every evaluation (George, Q162). The first run on v0.8.0 rewrites every
+evaluation once and deletes its old ``CITES_METHOD_INPUT`` edges (one per factor, and to the policy records and the
+configuration).
 
 ``internet_reachable`` is left null: the method reads reachability, it does not compute it.
 
@@ -26,7 +31,7 @@ closed exposure as it is.
 It is configurable (``req-stackarmor-vdr-config``): its run configuration's settings are the method's governed
 parameters (the weights, the three PAIN thresholds, both EPSS thresholds, the default agency flag and the class), every
 one required, with the memo's values as the schema's defaults. It computes with those settings, never with the Search
-literals; every factor it sets also cites the run configuration that produced it, and the rationale records the
+literals; every evaluation records the run configuration that produced it, and the rationale records the
 configuration's id, revision (history id) and version and the values used, so a settings change re-sends every
 evaluation it affects. It reads through ``tap_grid.gryphon.read_scope``, writes through ``submit_grift``, calls no
 outside service and needs no credential.
@@ -43,7 +48,7 @@ from typing import Any, ClassVar
 
 from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors
 from tap_plugin.fedramp_20x_vdr.exposures import evaluation_key, exposure_key, open_exposure_rows
-from tap_plugin.fedramp_20x_vdr.methods import METHOD_INPUT_EDGE, registered_method
+from tap_plugin.fedramp_20x_vdr.methods import METHOD_INPUT_EDGE, RETIRED_METHOD_INPUT_EDGE, registered_method
 from tap_plugin.fedramp_20x_vdr.models.vdr_evaluation import VdrEvaluation
 from tap_plugin.fedramp_20x_vdr.models.vdr_exposure import VdrExposure
 
@@ -176,6 +181,8 @@ def _settings_schema() -> dict[str, Any]:
 DEFAULT_SETTINGS: dict[str, Any] = pain.memo_defaults()
 
 Cite = tuple[str, str]  # (target entity id, factor)
+#: A removal: (edge type, evaluation id, target id, factor for the retired per-factor type, else None).
+Removal = tuple[str, str, str, str | None]
 
 
 class StackarmorEvalCollectorError(RuntimeError):
@@ -229,22 +236,25 @@ class StackarmorEvalCollector(CollectorBase):
         )
         evidence = self._evidence_of(exposures, p["evaluation_scheme"])
         opened = self._opened_at(ids)
-        held, held_cites, held_edges = self._held(ids)
+        held, held_cites, held_retired, held_edges = self._held(ids)
 
         changed: list[dict[str, Any]] = []
         removed = 0
         for x, (row, provenance) in zip(exposures, scored, strict=True):
+            defaults = self._defaults(provenance, policies)
             fields = {
                 "likely_exploitable": row["lev"],
                 "pain": row["pain"],
                 "evaluator": EVALUATOR,
                 "rationale": rationale(row, provenance, p, configuration),
+                # The documented defaults and the configuration are columns, not edges (George, Q162a, Q162b).
+                "method_defaults": defaults or None,
+                "run_configuration_id": configuration["id"],
+                "run_configuration_version": configuration["version"],
             }
-            cites = self._cites(provenance, policies, evidence.get(x["exposure_id"], {}))
-            # The configuration that produced the values backs each factor set (Q145b, `-config-3`).
-            cites |= {(configuration["id"], "pain"), (configuration["id"], "likely_exploitable")}
+            cites = self._cites(provenance, evidence.get(x["exposure_id"], {}))
             for factor in ("pain", "likely_exploitable"):
-                if not any(f == factor for _, f in cites):
+                if not any(factor in fs for fs in cites.values()) and factor not in defaults:
                     # Every value the method sets is backed (req-fedramp-20x-vdr-method-3); a gap is a defect here.
                     self.record_error(
                         _SITE_UNBACKED, "UNBACKED_VALUE", f"No input backs {factor} of one exposure; nothing was submitted."
@@ -252,9 +262,11 @@ class StackarmorEvalCollector(CollectorBase):
                     raise StackarmorEvalCollectorError(f"No input backs {factor}.")
             key = exposure_key_of(x)
             current = held.get(key)
-            if current is not None and self._unchanged(current, fields, cites, held_cites, held_edges, x, opened):
+            if current is not None and self._unchanged(
+                current, fields, cites, held_cites, held_retired, held_edges, x, opened
+            ):
                 continue
-            stale = [] if current is None else [(str(current.entity_id), c) for c in sorted(held_cites[str(current.entity_id)] - cites)]
+            stale = [] if current is None else self._stale(str(current.entity_id), cites, held_cites, held_retired)
             changed.append({"exposure": x, "fields": fields, "cites": cites, "removals": stale})
             removed += len(stale)
 
@@ -393,64 +405,110 @@ class StackarmorEvalCollector(CollectorBase):
 
     def _held(
         self, exposure_ids: list[str]
-    ) -> tuple[dict[tuple[str, ...], Any], dict[str, set[Cite]], set[tuple[str, str]]]:
-        """The stackarmor evaluations held, by exposure key; their citations; and their (evaluation, exposure) edges."""
+    ) -> tuple[dict[tuple[str, ...], Any], dict[str, dict[str, frozenset[str]]], dict[str, set[Cite]], set[tuple[str, str]]]:
+        """The stackarmor evaluations held, by exposure key; their ``CITES_INPUT`` edges as ``{target: factors}``; their
+        retired per-factor ``CITES_METHOD_INPUT`` edges as ``(target, factor)``; and their (evaluation, exposure) edges."""
         scope = read_scope.DEFAULT_SCOPE
         held = {
             exposure_key(row): row
             for row in read_scope.node_relation(scope, VdrEvaluation, db_alias=self.db_alias).filter(scheme=SCHEME)
         }
         evaluation_ids = sorted(str(row.entity_id) for row in held.values())
-        cites: dict[str, set[Cite]] = defaultdict(set)
+        cites: dict[str, dict[str, frozenset[str]]] = defaultdict(dict)
+        retired: dict[str, set[Cite]] = defaultdict(set)
         edges: set[tuple[str, str]] = set()
         if evaluation_ids:
             for source, target, edge_type, properties in (
                 read_scope.edge_relation(scope, db_alias=self.db_alias)
-                .filter(edge_type__in=[METHOD_INPUT_EDGE, EVALUATES_EDGE], from_entity_id__in=evaluation_ids)
+                .filter(
+                    edge_type__in=[METHOD_INPUT_EDGE, RETIRED_METHOD_INPUT_EDGE, EVALUATES_EDGE],
+                    from_entity_id__in=evaluation_ids,
+                )
                 .values_list("from_entity_id", "to_entity_id", "edge_type", "properties")
             ):
                 if edge_type == EVALUATES_EDGE:
                     edges.add((str(source), str(target)))
-                elif (properties or {}).get("factor"):
-                    cites[str(source)].add((str(target), str(properties["factor"])))
-        return held, cites, edges
+                elif edge_type == METHOD_INPUT_EDGE:
+                    cites[str(source)][str(target)] = frozenset((properties or {}).get("factors") or ())
+                else:  # an edge written before v0.8.0: always removed (Q162c)
+                    retired[str(source)].add((str(target), str((properties or {}).get("factor"))))
+        return held, cites, retired, edges
 
     # --- the result ----------------------------------------------------------------------------------------------------
 
     @staticmethod
-    def _cites(provenance: dict[str, Any], policies: dict[str, str], evidence: dict[str, set[str]]) -> set[Cite]:
-        """What each factor the method sets was computed from (`req-stackarmor-vdr-method-writer-4`)."""
-        out: set[Cite] = set()
+    def _cites(provenance: dict[str, Any], evidence: dict[str, set[str]]) -> dict[str, frozenset[str]]:
+        """``{input entity id: the factors it backs}``: one ``CITES_INPUT`` edge each (`req-stackarmor-vdr-method-writer-4`)."""
+        pairs: set[Cite] = set()
         vuln = provenance["vuln"]
-        out.update((target, "pain") for target in provenance["inputs"])
+        pairs.update((target, "pain") for target in provenance["inputs"])
         if vuln:
-            out.add((vuln, "pain"))  # its CVSS vector is the impact
-        out.update((policies[name], "pain") for name in provenance["defaults"])
+            pairs.add((vuln, "pain"))  # its CVSS vector is the impact
         basis = provenance["lev_basis"]
         if basis == "evidence":
-            out.update((proof, "likely_exploitable") for proof in evidence.get("likely_exploitable", ()))
+            pairs.update((proof, "likely_exploitable") for proof in evidence.get("likely_exploitable", ()))
         else:
             if vuln:
-                out.add((vuln, "likely_exploitable"))  # its KEV and EPSS
-            if provenance["lev_default"]:
-                out.add((policies[provenance["lev_default"]], "likely_exploitable"))
+                pairs.add((vuln, "likely_exploitable"))  # its KEV and EPSS
             if basis in ("epss", "observed") and provenance["irv_backed"]:
                 # The backed reachability chose the EPSS threshold.
-                out.update((proof, "likely_exploitable") for proof in evidence.get("internet_reachable", ()))
+                pairs.update((proof, "likely_exploitable") for proof in evidence.get("internet_reachable", ()))
+        out: dict[str, set[str]] = defaultdict(set)
+        for target, factor in pairs:
+            out[target].add(factor)
+        return {target: frozenset(factors) for target, factors in out.items()}
+
+    @staticmethod
+    def _defaults(provenance: dict[str, Any], policies: dict[str, str]) -> dict[str, list[str]]:
+        """``{factor: [documented default name, ...]}``: what goes in ``method_defaults`` (`-method-writer-5`)."""
+        out: dict[str, list[str]] = {}
+        if provenance["defaults"]:
+            out["pain"] = sorted(provenance["defaults"])
+        if provenance["lev_default"]:
+            out["likely_exploitable"] = [provenance["lev_default"]]
+        unknown = sorted({name for names in out.values() for name in names} - set(policies))
+        if unknown:  # a name with no seeded record would back nothing in the base (fail closed); a defect here
+            raise StackarmorEvalCollectorError(f"undocumented default(s) {', '.join(unknown)}")
+        return out
+
+    @staticmethod
+    def _stale(
+        evaluation_id: str,
+        cites: dict[str, frozenset[str]],
+        held_cites: dict[str, dict[str, frozenset[str]]],
+        held_retired: dict[str, set[Cite]],
+    ) -> list[Removal]:
+        """The edges to delete with this evaluation: every retired per-factor edge it still has, and each input edge to
+        a target it no longer cites. An input it still cites with other factors is re-sent, which replaces it."""
+        out: list[Removal] = [
+            (RETIRED_METHOD_INPUT_EDGE, evaluation_id, target, factor)
+            for target, factor in sorted(held_retired.get(evaluation_id, ()))
+        ]
+        out.extend(
+            (METHOD_INPUT_EDGE, evaluation_id, target, None)
+            for target in sorted(set(held_cites.get(evaluation_id, {})) - set(cites))
+        )
         return out
 
     @staticmethod
     def _unchanged(
         current: Any,
         fields: dict[str, Any],
-        cites: set[Cite],
-        held_cites: dict[str, set[Cite]],
+        cites: dict[str, frozenset[str]],
+        held_cites: dict[str, dict[str, frozenset[str]]],
+        held_retired: dict[str, set[Cite]],
         held_edges: set[tuple[str, str]],
         x: dict[str, Any],
         opened: dict[str, datetime.datetime | None],
     ) -> bool:
-        if any(getattr(current, name) != value for name, value in fields.items()):
-            return False
+        for name, value in fields.items():
+            have = getattr(current, name)
+            if name == "run_configuration_id":
+                have = None if have is None else str(have)
+            if have != value:
+                return False
+        if held_retired.get(str(current.entity_id)):
+            return False  # written before v0.8.0: rewritten once in the new shape, and its old edges deleted
         if current.internet_reachable is not None or current.evaluated_at is None:
             return False
         opened_at = opened.get(x["exposure_id"])
@@ -458,7 +516,7 @@ class StackarmorEvalCollector(CollectorBase):
             return False  # made before the exposure last opened: it backs nothing until evaluated again
         if (str(current.entity_id), x["exposure_id"]) not in held_edges:
             return False
-        return held_cites.get(str(current.entity_id), set()) == cites
+        return held_cites.get(str(current.entity_id), {}) == cites
 
     # --- the batch ---------------------------------------------------------------------------------------------------
 
@@ -499,7 +557,7 @@ class StackarmorEvalCollector(CollectorBase):
     def _batch(chunk: list[dict[str, Any]], evaluated_at: str, part: int, parts: int) -> dict[str, Any]:
         nodes: list[dict[str, Any]] = []
         edges: list[dict[str, Any]] = []
-        removals: list[tuple[str, Cite]] = []
+        removals: list[Removal] = []
         for index, item in enumerate(chunk):
             x = item["exposure"]
             ref = f"evaluation-{index}"
@@ -527,7 +585,7 @@ class StackarmorEvalCollector(CollectorBase):
                     },
                 }
             )
-            for n, (target, factor) in enumerate(sorted(item["cites"])):
+            for n, (target, factors) in enumerate(sorted(item["cites"].items())):
                 edges.append(
                     {
                         "entity": {
@@ -540,7 +598,7 @@ class StackarmorEvalCollector(CollectorBase):
                             "from_ref": ref,
                             "to_entity_id": target,
                             "edge_type": METHOD_INPUT_EDGE,
-                            "properties": {"factor": factor},
+                            "properties": {"factors": sorted(factors)},
                         },
                     }
                 )
@@ -569,18 +627,22 @@ class StackarmorEvalCollector(CollectorBase):
                 "on_missing": "warn",
                 "on_tombstoned": "ignore",
                 "nodes": [],
-                "edges": [
-                    {
-                        "edge_type": METHOD_INPUT_EDGE,
-                        "from": {"entity_id": source},
-                        "to": {"entity_id": target},
-                        "discriminators": {"factor": factor},
-                        "reason": "the stackarmor method no longer computes this factor from this input",
-                    }
-                    for source, (target, factor) in removals
-                ],
+                "edges": [_removal(removal) for removal in removals],
             }
         return batch
+
+
+def _removal(removal: Removal) -> dict[str, Any]:
+    """One edge delete. A retired per-factor edge is named by its factor, as its type's identity declares; an input
+    edge, whose identity has no discriminator, by its two ends alone."""
+    edge_type, source, target, factor = removal
+    out: dict[str, Any] = {"edge_type": edge_type, "from": {"entity_id": source}, "to": {"entity_id": target}}
+    if factor is None:
+        out["reason"] = "the stackarmor method no longer computes anything from this input"
+    else:
+        out["discriminators"] = {"factor": factor}
+        out["reason"] = "written before v0.8.0 in the retired per-factor shape (George, Q162c)"
+    return out
 
 
 def exposure_key_of(x: dict[str, Any]) -> tuple[str, ...]:
