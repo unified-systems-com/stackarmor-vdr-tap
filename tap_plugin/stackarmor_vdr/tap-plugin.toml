@@ -1,5 +1,5 @@
 manifest_version = "0"
-plugin_version = "0.8.0" # x-release-please-version
+plugin_version = "0.8.1" # x-release-please-version
 requires_tap = ">=0.6.0"  # 0001_baseline depends on tap_grid 0001_baseline (core v0.6.0: the migration reset)
 slug = "stackarmor_vdr"
 name = "StackArmor VDR"
@@ -42,4 +42,4 @@ stackarmor-finding = "tap_plugin.stackarmor_vdr.searches.finding.stackarmor_find
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "b8d8e10fe944bc5fb6ca466d32db9c23cad7023f8f63ecde8b10345fad8b420e"
+sha256 = "f9fb6fe360a137d9874b2b04060178e15ecb640ba73512e562dc7a2f6514936d"
