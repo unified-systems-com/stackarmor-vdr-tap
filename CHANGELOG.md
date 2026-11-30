@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.2](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.7.1...v0.7.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* one GRIFT document per batch, so a refused batch never takes the earlier ones with it ([37c8160](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/37c816075ad633c48792ddda4b3d35e6624a1180))
+* read each PAIN deadline once per call, not once per scored row ([3d66c97](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/3d66c978da4a0c151591148a11abf2f2ab9790ab))
+* read each PAIN deadline once per call, not once per scored row ([00ded31](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/00ded31c7a482b35509817b16d684bf3bfa5c6fd))
+* write a large stackarmor_eval run in bounded batches, each its own transaction ([c271aaf](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/c271aafea41562380d0ccb21bc451d6aa9caf765))
+* write a large stackarmor_eval run in bounded batches, each its own transaction ([1e28125](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/1e28125d39a3a8350a61c9bd6823c440cb95a201))
+
 ## [0.7.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.7.0...v0.7.1) (2026-11-29)
 
 
