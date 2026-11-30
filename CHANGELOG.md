@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.8.0...v0.8.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* step 3 of an owner-less row rates no owner ([6c0f1ba](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/6c0f1ba4cac72c14d86bc4793af687243ba9915c))
+* walk through a finding with no owner ([c211d00](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/c211d00558b85f2c13deadb80d0bdb6e9328dddf))
+* walk through a finding with no owner ([7c7d979](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/7c7d979cdab53c6e8120d324290edca2b4adc385))
+
 ## [0.8.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.7.2...v0.8.0) (2026-11-30)
 
 
