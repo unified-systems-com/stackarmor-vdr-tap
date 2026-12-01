@@ -29,6 +29,6 @@ jobs:
     # 0001_baseline migration targets; plugin-ci's harness is the floor and runs `makemigrations --check`
     # over the plugin's models. Renovate does not track this pin: move it on purpose. The release-sbom and
     # nightly callers are pinned to the same v0.6.0 commit, whose release workflow runs the compatibility-floor gate.
-    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@9006ac12107c406fbf12a650dd4e8eb6492e86c9
+    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@4c715006f3a71a2442d68705e689978eed1760d7
     with:
       plugin_slug: stackarmor_vdr
