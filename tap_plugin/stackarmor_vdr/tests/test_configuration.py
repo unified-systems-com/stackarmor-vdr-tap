@@ -13,7 +13,7 @@ import pytest
 from tap_plugin.stackarmor_vdr.collectors.stackarmor_eval import collector as writer
 from tap_plugin.stackarmor_vdr.searches import pain
 
-from tap_cares.models import CollectionJobStatus
+from tap_cares.runs import RunStatus
 from tap_cares.run_configuration import check_declaration, validation_errors
 from tap_cares.services.run_configuration import RunConfigurationRefused
 from tap_grid.gryphon import read_scope
@@ -21,6 +21,7 @@ from tap_grid.models import Entity
 
 from .test_method_writer import SEEDS, evaluations, only, second_container
 from .test_pain_search import Estate
+from tap_plugin.stackarmor_vdr.tests._report import entries, summary_of
 
 PACKAGE = Path(pain.__file__).parents[1]
 CITES = "CITES_INPUT__fedramp_20x_vdr"
@@ -111,8 +112,8 @@ class TestSchema:
         collectors.expose()
         broken = collectors.configure(settings(impact_weights={"none": 0, "low": 0.6, "high": 0.5}), name="broken")
         job = collectors.evaluate(ok=False, configuration=broken)
-        assert job.status == CollectionJobStatus.FAILED.value
-        assert any(e.get("message_code") == "SETTINGS_OUT_OF_DOMAIN" for e in job.results["error"])
+        assert job.status == RunStatus.FAILED.value
+        assert any(e.get("message_code") == "SETTINGS_OUT_OF_DOMAIN" for e in entries(job, "error"))
         assert evaluations() == []
 
     @pytest.mark.spec("req-stackarmor-vdr-config-5")
@@ -162,12 +163,12 @@ class TestTheRunUsesItsSettings:
         # The class changes no written value, only the parameters: every evaluation is still re-sent.
         collectors.reconfigure(collectors.configuration, settings(fedramp_class="c"))
         job = collectors.evaluate()
-        assert "Sent 2 stackarmor evaluation(s)" in job.summary
+        assert "Sent 2 stackarmor evaluation(s)" in summary_of(job)
         for e in evaluations():
             evaluated_at, version = before[str(e.entity_id)]
             assert e.evaluated_at > evaluated_at and Entity.objects.get(pk=e.entity_id).version > version
             assert "class c." in e.rationale
-        assert collectors.evaluate().summary.startswith("No changes")
+        assert summary_of(collectors.evaluate()).startswith("No changes")
 
     @pytest.mark.spec("req-stackarmor-vdr-config-3")
     def test_another_configuration_is_recorded_instead(self, collectors: Any) -> None:

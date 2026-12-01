@@ -44,7 +44,7 @@ from __future__ import annotations
 import datetime
 import uuid
 from collections import defaultdict
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors
 from tap_plugin.fedramp_20x_vdr.exposures import evaluation_key, exposure_key, open_exposure_rows
@@ -59,6 +59,9 @@ from tap_grid.gryphon import read_scope
 from ...models.method_policy import MethodPolicy
 from ...policy import PolicyError, validate_policy
 from ...searches import pain
+
+if TYPE_CHECKING:
+    from tap_cares.run_context import CollectionContext
 
 #: The scheme this method writes (George, 2026-11-29), and the evaluator it registers and writes.
 SCHEME = "stackarmor"
@@ -203,22 +206,27 @@ class StackarmorEvalCollector(CollectorBase):
 
     db_alias = "default"
 
-    def run(self) -> None:
-        self.record_info(_SITE_RUN_STARTED, "RUN_STARTED", "Reading open exposures and scoring each with stackArmor.")
-        self.declare_no_surfaces()
+    def run(self, ctx: CollectionContext) -> None:
+        report = ctx.report
+        # A derived run: it reads the grid, not an account, surface or stream of a source system, so it declares
+        # no scopes (req-tap-cares-run-conclusion-2). A run that stops raises, and closes failed / error with its
+        # diagnostics kept (req-stackarmor-vdr-method-writer-15).
+        report.declare_no_scopes()
+        report.info(_SITE_RUN_STARTED, "RUN_STARTED", "Reading open exposures and scoring each with stackArmor.")
+        ctx.declare_no_surfaces()
         now = datetime.datetime.now(datetime.UTC)
 
         method = registered_method(SCHEME)
         if method is None or method.evaluator != EVALUATOR:
-            self.record_error(
+            report.error(
                 _SITE_NOT_REGISTERED,
                 "METHOD_NOT_REGISTERED",
                 f"Scheme {SCHEME!r} is not registered to evaluator {EVALUATOR!r}, so nothing it wrote would count; "
                 "nothing was submitted.",
             )
             raise StackarmorEvalCollectorError("The stackarmor scheme is not registered to this method.")
-        policies = self._policies()
-        p = self._parameters()
+        policies = self._policies(ctx)
+        p = self._parameters(ctx)
         configuration = {
             "id": str(self.config.run_configuration_entity_id),
             "history_id": self.config.run_configuration_history_id,
@@ -256,7 +264,7 @@ class StackarmorEvalCollector(CollectorBase):
             for factor in ("pain", "likely_exploitable"):
                 if not any(factor in fs for fs in cites.values()) and factor not in defaults:
                     # Every value the method sets is backed (req-fedramp-20x-vdr-method-3); a gap is a defect here.
-                    self.record_error(
+                    report.error(
                         _SITE_UNBACKED, "UNBACKED_VALUE", f"No input backs {factor} of one exposure; nothing was submitted."
                     )
                     raise StackarmorEvalCollectorError(f"No input backs {factor}.")
@@ -282,8 +290,9 @@ class StackarmorEvalCollector(CollectorBase):
         removed += len(sweep)
 
         if not changed and not sweep:
-            self.summary = f"No changes: {len(exposures)} open exposure(s), every stackarmor evaluation current."
-            self.record_info(_SITE_NOTHING_TO_DO, "NOTHING_TO_DO", self.summary)
+            summary = f"No changes: {len(exposures)} open exposure(s), every stackarmor evaluation current."
+            report.set_summary(summary)
+            report.info(_SITE_NOTHING_TO_DO, "NOTHING_TO_DO", summary)
             return
 
         documents = self._documents(changed, now) if changed else []
@@ -291,15 +300,18 @@ class StackarmorEvalCollector(CollectorBase):
         for document in documents:
             # One document per batch: GRIFT validates a whole document before it writes, so a batch refused at
             # validation would otherwise take the batches beside it down too. A refusal raises and stops the rest.
-            self.submit_grift(document)
-        self.summary = (
+            ctx.submit_grift(document)
+        summary = (
             f"Sent {len(changed)} stackarmor evaluation(s) of {len(exposures)} open exposure(s) in "
             f"{len(documents)} batch(es); removed {removed} citation(s) that no longer hold."
         )
-        self.record_info(
+        report.set_summary(summary)
+        report.count("sent", len(changed))
+        report.count("citations_removed", removed)
+        report.info(
             _SITE_BATCH_SUBMITTED,
             "BATCH_SUBMITTED",
-            self.summary,
+            summary,
             message_data={
                 "sent": len(changed),
                 "open_exposures": len(exposures),
@@ -310,7 +322,7 @@ class StackarmorEvalCollector(CollectorBase):
 
     # --- reads -------------------------------------------------------------------------------------------------------
 
-    def _parameters(self) -> dict[str, Any]:
+    def _parameters(self, ctx: CollectionContext) -> dict[str, Any]:
         """The run's parameters: the configuration's settings for every governed one; nothing from the Search literals."""
         settings = self.config.settings or {}
         missing = [k for k in pain.GOVERNED if k not in settings]
@@ -320,7 +332,7 @@ class StackarmorEvalCollector(CollectorBase):
                 raise PolicyError(f"the configuration does not state {', '.join(missing)}")
             validate_policy(p)
         except PolicyError as exc:
-            self.record_error(
+            ctx.report.error(
                 _SITE_SETTINGS,
                 "SETTINGS_OUT_OF_DOMAIN",
                 f"The run configuration's settings cannot be used: {exc}; nothing was submitted.",
@@ -328,7 +340,7 @@ class StackarmorEvalCollector(CollectorBase):
             raise StackarmorEvalCollectorError(str(exc)) from exc
         return p
 
-    def _policies(self) -> dict[str, str]:
+    def _policies(self, ctx: CollectionContext) -> dict[str, str]:
         found = {
             name: str(entity_id)
             for name, entity_id in read_scope.node_relation(read_scope.DEFAULT_SCOPE, MethodPolicy, db_alias=self.db_alias)
@@ -338,7 +350,7 @@ class StackarmorEvalCollector(CollectorBase):
         missing = sorted(set(POLICY_NAMES) - set(found))
         if missing:
             # A default with no record to cite would be written unbacked or backed by something else (-method-6).
-            self.record_error(
+            ctx.report.error(
                 _SITE_POLICY_MISSING,
                 "POLICY_MISSING",
                 f"The method's policy record(s) {', '.join(missing)} are not on the grid (seed stackarmor_vdr); "

@@ -39,13 +39,12 @@ class Collectors:
 
     @staticmethod
     def _run(collector: Any, *, ok: bool = True, configuration: Any = None) -> Any:
-        from tap_cares.models import CollectionJobStatus
         from tap_cares.services import run_collection
 
         job = run_collection(collector, run_configuration=configuration)
         job.refresh_from_db()
         if ok:
-            assert job.status == CollectionJobStatus.SUCCESSFUL.value, (job.summary, job.results)
+            assert (job.status, job.conclusion) == ("complete", "complete"), job.report
         return job
 
     def expose(self) -> Any:

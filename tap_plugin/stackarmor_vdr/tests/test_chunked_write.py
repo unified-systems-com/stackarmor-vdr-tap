@@ -20,6 +20,7 @@ from tap_grid.models import Batch
 
 from .test_method_writer import SEEDS, evaluations, second_container
 from .test_pain_search import Estate
+from tap_plugin.stackarmor_vdr.tests._report import summary_of
 
 NOW = datetime.datetime(2026, 11, 30, tzinfo=datetime.UTC)
 
@@ -100,12 +101,12 @@ class TestTheRunWritesInParts:
         job = collectors.evaluate()
         batches = Batch.objects.filter(source=writer.BATCH_SOURCE).exclude(pk__in=before)
         assert batches.count() == 3
-        assert "in 3 batch(es)" in job.summary
+        assert "in 3 batch(es)" in summary_of(job)
         got = evaluations()
         assert len(got) == 3 and len({e.container_ref for e in got}) == 3  # one per exposure
         # Nothing changed, so the next run, chunked or not, sends nothing.
         monkeypatch.setattr(writer, "CHUNK_ROWS", 2000, raising=False)
-        assert "No changes" in collectors.evaluate().summary
+        assert "No changes" in summary_of(collectors.evaluate())
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-14")
     def test_a_refused_batch_leaves_the_earlier_batches_and_the_next_run_sends_the_rest(
@@ -132,5 +133,5 @@ class TestTheRunWritesInParts:
 
         monkeypatch.setattr(StackarmorEvalCollector, "_documents", classmethod(build.__func__))
         job = collectors.evaluate()
-        assert "Sent 1 stackarmor evaluation" in job.summary  # only the one still missing
+        assert "Sent 1 stackarmor evaluation" in summary_of(job)  # only the one still missing
         assert len(evaluations()) == 2
