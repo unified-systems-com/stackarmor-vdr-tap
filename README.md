@@ -29,7 +29,7 @@ This plugin was developed with AI coding assistance (Claude Code) under the dire
 
 ## Depends on
 
-`fedramp_20x_vdr` (v0.4.0 or later, below v0.5), which brings `computing_core` (v0.10.2) and `compliance_core` (v0.8.7).
+`fedramp_20x_vdr` (v0.5.0 or later, below v0.6), which brings `computing_core` (v0.10.2) and `compliance_core` (v0.8.7).
 
 ## Stand it up
 

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "stackarmor_vdr CI record (req-boot-bootstrap-ci-record, tap#365) — the stack this plugin's own tests run in, and the one claim per-plugin CI is allowed to make: that stackarmor_vdr is correct against the dependencies it DECLARES and nothing else. Install set is exactly the depends_on closure (fedramp_20x_vdr, computing_core and compliance_core, each at its TAP 0.6.0 reset release) plus stackarmor_vdr itself, pinned at the placeholder v0.0.0 until its first release; the consumer flips the self entry to editable so the CHECKOUT under test runs. Population seeds the dependencies' own GRIFT (the timeframe rows the deadline reads) and stackarmor_vdr's. DELIBERATELY EXCLUDED: every other plugin, all credentials, and any population step that reaches the network.",
+  "description": "stackarmor_vdr CI record (req-boot-bootstrap-ci-record, tap#365) — the stack this plugin's own tests run in, and the one claim per-plugin CI is allowed to make: that stackarmor_vdr is correct against the dependencies it DECLARES and nothing else. Install set is exactly the depends_on closure (fedramp_20x_vdr v0.5.0 and compliance_core v0.9.1, their run-report releases, and computing_core v0.13.0) plus stackarmor_vdr itself, pinned at the placeholder v0.0.0 until its first release; the consumer flips the self entry to editable so the CHECKOUT under test runs. Population seeds the dependencies' own GRIFT (the timeframe rows the deadline reads) and stackarmor_vdr's. DELIBERATELY EXCLUDED: every other plugin, all credentials, and any population step that reaches the network.",
   "install": {
     "plugins": [
       {
@@ -9,8 +9,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/compliance-core-tap",
-          "rev": "v0.9.0",
-          "commit": "aed0e369300c99d3cacb22f7bd498ee5e9e15de6"
+          "rev": "v0.9.1",
+          "commit": "e7b30df7fc244888d8df07201c51ba1849b30cd0"
         }
       },
       {
@@ -29,8 +29,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/fedramp-20x-vdr-tap",
-          "rev": "v0.4.0",
-          "commit": "a66f08025de09eee250ae59c27fc2b1711dff253"
+          "rev": "v0.5.0",
+          "commit": "a7b93520cad9e1821857adfed731957a9b0ba749"
         }
       },
       {
