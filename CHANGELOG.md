@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.8.1...v0.9.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* the method writer reports through core's run report
+
+### Features
+
+* the method writer reports through core's run report ([9b1000b](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/9b1000bcc6a0c667a8f955e38a5b358010a23a1f))
+
+
+### Bug Fixes
+
+* **spec:** give the run-report criterion its own ACID, method-writer-16 ([cb5aa19](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/cb5aa19309b9cb07327c9b830600ad309b7d32ea))
+
 ## [0.8.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.8.0...v0.8.1) (2026-11-30)
 
 
