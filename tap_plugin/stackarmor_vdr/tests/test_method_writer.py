@@ -118,7 +118,7 @@ def second_container(estate: Estate, name: str = "c2") -> Entity:
 class TestOnePerOpenExposure:
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-1")
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-3")
-    @pytest.mark.spec("req-stackarmor-vdr-method-writer-15")
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-16")
     def test_one_exposure_gets_one_stackarmor_evaluation(self, collectors: Any) -> None:
         estate = Estate(kev=True)
         estate.stamp(archetype="app_tier")
@@ -143,7 +143,7 @@ class TestOnePerOpenExposure:
         ]
         assert dimension_view(Entity.objects.get(pk=evaluation.entity_id)).get("vdr.scheme") == "stackarmor"
         assert "1 stackarmor evaluation" in summary_of(job)
-        # req-stackarmor-vdr-method-writer-15: no scopes, and the writer's own counts on the report.
+        # req-stackarmor-vdr-method-writer-16: no scopes, and the writer's own counts on the report.
         assert job.report["scopes_declared"] == "none"
         assert job.report["counts"]["component"] == {"sent": 1, "citations_removed": 0}
 
@@ -375,14 +375,14 @@ class TestBoundaries:
         assert check_declaration(writer.StackarmorEvalCollector).configurable
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-11")
-    @pytest.mark.spec("req-stackarmor-vdr-method-writer-15")
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-16")
     def test_an_unregistered_scheme_fails_and_writes_nothing(self, collectors: Any, method_registry: Any) -> None:
         Estate(kev=True)
         collectors.expose()
         method_registry._REGISTRY.pop("stackarmor", None)  # noqa: SLF001
         job = collectors.evaluate(ok=False)
         assert job.status == RunStatus.FAILED.value
-        assert (job.conclusion, job.conclusion_reason) == ("failed", "error")  # req-stackarmor-vdr-method-writer-15
+        assert (job.conclusion, job.conclusion_reason) == ("failed", "error")  # req-stackarmor-vdr-method-writer-16
         assert any(e.get("message_code") == "METHOD_NOT_REGISTERED" for e in entries(job, "error"))
         assert evaluations() == []
 

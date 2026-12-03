@@ -210,7 +210,7 @@ class StackarmorEvalCollector(CollectorBase):
         report = ctx.report
         # A derived run: it reads the grid, not an account, surface or stream of a source system, so it declares
         # no scopes (req-tap-cares-run-conclusion-2). A run that stops raises, and closes failed / error with its
-        # diagnostics kept (req-stackarmor-vdr-method-writer-15).
+        # diagnostics kept (req-stackarmor-vdr-method-writer-16).
         report.declare_no_scopes()
         report.info(_SITE_RUN_STARTED, "RUN_STARTED", "Reading open exposures and scoring each with stackArmor.")
         ctx.declare_no_surfaces()
