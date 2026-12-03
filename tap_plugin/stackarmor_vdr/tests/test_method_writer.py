@@ -23,13 +23,14 @@ from tap_plugin.fedramp_20x_vdr.methods import registered_method
 from tap_plugin.stackarmor_vdr.collectors.stackarmor_eval import collector as writer
 from tap_plugin.stackarmor_vdr.searches import pain
 
-from tap_cares.models import CollectionJobStatus
+from tap_cares.runs import RunStatus
 from tap_grid.grift import grift_import
 from tap_grid.gryphon import read_scope
 from tap_grid.models import Entity
 from tap_grid.services import create_edge, create_node, patch_node
 
 from .test_pain_search import FINDING, VULN, C, Estate, _edge, _node, _program
+from tap_plugin.stackarmor_vdr.tests._report import entries, summary_of
 
 PACKAGE = Path(pain.__file__).parents[1]
 SEEDS = (
@@ -117,6 +118,7 @@ def second_container(estate: Estate, name: str = "c2") -> Entity:
 class TestOnePerOpenExposure:
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-1")
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-3")
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-16")
     def test_one_exposure_gets_one_stackarmor_evaluation(self, collectors: Any) -> None:
         estate = Estate(kev=True)
         estate.stamp(archetype="app_tier")
@@ -140,7 +142,10 @@ class TestOnePerOpenExposure:
             exposure.entity_id
         ]
         assert dimension_view(Entity.objects.get(pk=evaluation.entity_id)).get("vdr.scheme") == "stackarmor"
-        assert "1 stackarmor evaluation" in job.summary
+        assert "1 stackarmor evaluation" in summary_of(job)
+        # req-stackarmor-vdr-method-writer-16: no scopes, and the writer's own counts on the report.
+        assert job.report["scopes_declared"] == "none"
+        assert job.report["counts"]["component"] == {"sent": 1, "citations_removed": 0}
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-1")
     def test_two_containers_are_two_exposures_and_two_evaluations(self, collectors: Any) -> None:
@@ -289,8 +294,8 @@ class TestChanges:
 
         before = grid()
         job = collectors.evaluate()
-        assert "No changes" in job.summary
-        assert not any(i.get("message_code") == "BATCH_SUBMITTED" for i in job.results["info"])
+        assert "No changes" in summary_of(job)
+        assert not any(i.get("message_code") == "BATCH_SUBMITTED" for i in entries(job, "info"))
         assert grid() == before
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-7")
@@ -337,7 +342,7 @@ class TestChanges:
         collectors.evaluate()
         after = only()
         assert after.pain == before.pain and after.evaluated_at >= later
-        assert collectors.evaluate().summary.startswith("No changes")
+        assert summary_of(collectors.evaluate()).startswith("No changes")
 
 
 class TestBoundaries:
@@ -370,13 +375,15 @@ class TestBoundaries:
         assert check_declaration(writer.StackarmorEvalCollector).configurable
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-11")
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-16")
     def test_an_unregistered_scheme_fails_and_writes_nothing(self, collectors: Any, method_registry: Any) -> None:
         Estate(kev=True)
         collectors.expose()
         method_registry._REGISTRY.pop("stackarmor", None)  # noqa: SLF001
         job = collectors.evaluate(ok=False)
-        assert job.status == CollectionJobStatus.FAILED.value
-        assert any(e.get("message_code") == "METHOD_NOT_REGISTERED" for e in job.results["error"])
+        assert job.status == RunStatus.FAILED.value
+        assert (job.conclusion, job.conclusion_reason) == ("failed", "error")  # req-stackarmor-vdr-method-writer-16
+        assert any(e.get("message_code") == "METHOD_NOT_REGISTERED" for e in entries(job, "error"))
         assert evaluations() == []
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-11")
@@ -388,8 +395,8 @@ class TestBoundaries:
         record = sa.MethodPolicy.objects.live().get(name="unclassified_is_high")
         assert delete_node(record.entity_id).success
         job = collectors.evaluate(ok=False)
-        assert job.status == CollectionJobStatus.FAILED.value
-        assert any(e.get("message_code") == "POLICY_MISSING" for e in job.results["error"])
+        assert job.status == RunStatus.FAILED.value
+        assert any(e.get("message_code") == "POLICY_MISSING" for e in entries(job, "error"))
         assert evaluations() == []
 
 
@@ -445,14 +452,14 @@ class TestColumnsNotEdges:
         version = target.version
 
         job = collectors.evaluate()
-        assert "Sent 1 stackarmor evaluation" in job.summary and "removed 4 citation(s)" in job.summary
+        assert "Sent 1 stackarmor evaluation" in summary_of(job) and "removed 4 citation(s)" in summary_of(job)
         retired = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(
             edge_type=RETIRED, from_entity_id=evaluation.entity_id
         )
         assert retired.count() == 0
         assert Entity.objects.get(pk=evaluation.entity_id).version > version
         assert edges_to("stackarmor_vdr__method_policy") == 0 and edges_to("run_configuration") == 0
-        assert "No changes" in collectors.evaluate().summary  # rewritten once, then current
+        assert "No changes" in summary_of(collectors.evaluate())  # rewritten once, then current
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-15")
     def test_a_closed_exposures_old_edges_are_swept_without_a_rewrite(self, collectors: Any) -> None:
@@ -472,10 +479,10 @@ class TestColumnsNotEdges:
         version = Entity.objects.get(pk=evaluation.entity_id).version
 
         job = collectors.evaluate()
-        assert "removed 2 citation(s)" in job.summary
+        assert "removed 2 citation(s)" in summary_of(job)
         retired = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(
             edge_type=RETIRED, from_entity_id=evaluation.entity_id
         )
         assert retired.count() == 0 and edges_to("stackarmor_vdr__method_policy") == 0
         assert Entity.objects.get(pk=evaluation.entity_id).version == version  # left as it is, only swept
-        assert "No changes" in collectors.evaluate().summary
+        assert "No changes" in summary_of(collectors.evaluate())

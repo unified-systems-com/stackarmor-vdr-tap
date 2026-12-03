@@ -1,12 +1,12 @@
 manifest_version = "0"
 plugin_version = "0.8.1" # x-release-please-version
-requires_tap = ">=0.6.0"  # 0001_baseline depends on tap_grid 0001_baseline (core v0.6.0: the migration reset)
+requires_tap = ">=0.6.4"  # core run report (Q108/Q113): emit/run(ctx) and ctx.report
 slug = "stackarmor_vdr"
 name = "StackArmor VDR"
 description = "The stackArmor deterministic, CVSS-environmental PAIN method for FedRAMP VDR: a finding's N-level and deadline from its CVSS impact, its asset's requirements and its exposure."
 
 depends_on = [
-    { slug = "fedramp_20x_vdr", note = "import dependency: the Searches import reach_rows, reduce_profiles, exposure_column, backed_factors and deadline_hours; the method writer imports open_exposure_rows, evaluation_key and register_method and writes vdr_evaluation nodes with EVALUATES_EXPOSURE and CITES_INPUT edges and the method_defaults and run-configuration columns. Floor v0.4.0: the first release with those columns, CITES_INPUT and documented_defaults (Q162)." },
+    { slug = "fedramp_20x_vdr", note = "import dependency: the Searches import reach_rows, reduce_profiles, exposure_column, backed_factors and deadline_hours; the method writer imports open_exposure_rows, evaluation_key and register_method and writes vdr_evaluation nodes with EVALUATES_EXPOSURE and CITES_INPUT edges and the method_defaults and run-configuration columns. Floor v0.5.0: the run-report release (tap >=0.6.4); v0.4.0 was the first with those columns, CITES_INPUT and documented_defaults (Q162)." },
     { slug = "computing_core", note = "vocabulary dependency: PROFILES_PROGRAM targets computing_core__program and stackarmor-assets follows RUNS_PROGRAM. Floor v0.13.0: the first release that keys program by (runs_on, program_name, path, entry), so the base's exposures reference a program owner." },
     { slug = "compliance_core", note = "import dependency: the Searches read compliance_core vulnerability facts (CVSS vector, KEV, EPSS) from compliance_vulnerability nodes. v0.8.7 is the floor of the base." },
 ]
@@ -42,4 +42,4 @@ stackarmor-finding = "tap_plugin.stackarmor_vdr.searches.finding.stackarmor_find
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "f9fb6fe360a137d9874b2b04060178e15ecb640ba73512e562dc7a2f6514936d"
+sha256 = "be3e947169618170d61c58db92762100c817074193ceebf4eafc9f11a99e23bf"
