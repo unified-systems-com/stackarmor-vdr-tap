@@ -1,6 +1,11 @@
 {
   "version": 1,
-  "description": "stackarmor_vdr CI record (req-boot-bootstrap-ci-record, tap#365) — the stack this plugin's own tests run in, and the one claim per-plugin CI is allowed to make: that stackarmor_vdr is correct against the dependencies it DECLARES and nothing else. Install set is exactly the depends_on closure (fedramp_20x_vdr v0.5.0 and compliance_core v0.9.1, their run-report releases, and computing_core v0.13.0) plus stackarmor_vdr itself, pinned at the placeholder v0.0.0 until its first release; the consumer flips the self entry to editable so the CHECKOUT under test runs. Population seeds the dependencies' own GRIFT (the timeframe rows the deadline reads) and stackarmor_vdr's. DELIBERATELY EXCLUDED: every other plugin, all credentials, and any population step that reaches the network.",
+  "identity": {
+    "grid_id": "environment",
+    "secret_key": "environment",
+    "note": "Development and CI: TAP_GRID_ID and SECRET_KEY come from the environment, and no initializer runs (tap#1731)."
+  },
+  "description": "stackarmor_vdr CI record (req-boot-bootstrap-ci-record, tap#365) — the stack this plugin's own tests run in, and the one claim per-plugin CI is allowed to make: that stackarmor_vdr is correct against the dependencies it DECLARES and nothing else. Install set is exactly the depends_on closure (fedramp_20x_vdr v0.5.2, compliance_core v0.9.3 and computing_core v0.13.1, their releases on the TAP 0.7.1 floor (tap#1760)) plus stackarmor_vdr itself, pinned at the placeholder v0.0.0 until its first release; the consumer flips the self entry to editable so the CHECKOUT under test runs. Population seeds the dependencies' own GRIFT (the timeframe rows the deadline reads) and stackarmor_vdr's. DELIBERATELY EXCLUDED: every other plugin, all credentials, and any population step that reaches the network.",
   "install": {
     "plugins": [
       {
@@ -9,8 +14,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/compliance-core-tap",
-          "rev": "v0.9.1",
-          "commit": "e7b30df7fc244888d8df07201c51ba1849b30cd0"
+          "rev": "v0.9.3",
+          "commit": "0a1c25ab5747d93f412f42f118e3efb1f195bc14"
         }
       },
       {
@@ -19,8 +24,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/computing-core-tap",
-          "rev": "v0.13.0",
-          "commit": "273aeb91d879758692980d1fb8e8f7ccd1e69ff8"
+          "rev": "v0.13.1",
+          "commit": "b41a1daeaa3899820e00a826546485ec2ddbe2cb"
         }
       },
       {
@@ -29,8 +34,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/fedramp-20x-vdr-tap",
-          "rev": "v0.5.0",
-          "commit": "a7b93520cad9e1821857adfed731957a9b0ba749"
+          "rev": "v0.5.2",
+          "commit": "881e68c1d2021ed4046adc8fc3abb045e29d5506"
         }
       },
       {
