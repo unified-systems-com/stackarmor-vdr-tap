@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.0...v0.9.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* hold the Searches to reading no configuration history on tap 0.7.1 (tap[#1760](https://github.com/unified-systems-com/stackarmor-vdr-tap/issues/1760)) ([8e349bc](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/8e349bc9fe8cf64c2499c89a75b78ac7ff53d30d))
+* raise the tap floor to v0.7.1 with fedramp-20x-vdr 0.5.2, computing-core 0.13.1 and compliance-core 0.9.3 (tap[#1760](https://github.com/unified-systems-com/stackarmor-vdr-tap/issues/1760)) ([7909798](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/79097987c31699e85046b85c6ea0c05d18de6e77))
+* raise the tap floor to v0.7.1 with fedramp-20x-vdr 0.5.2, computing-core 0.13.1 and compliance-core 0.9.3 (tap[#1760](https://github.com/unified-systems-com/stackarmor-vdr-tap/issues/1760)) ([1c3df93](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/1c3df93e4472b3b2a7c665d842ca3a0cce57de66))
+
 ## [0.9.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.8.1...v0.9.0) (2026-12-03)
 
 
