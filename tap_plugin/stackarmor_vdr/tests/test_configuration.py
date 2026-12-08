@@ -241,14 +241,17 @@ class TestSearchDefaults:
 
 
 class TestSearchRole:
-    """The Searches run as the least-privilege search role (`req-grid-search-readonly-role`), which is granted no
-    history table. A page's Search reaches the configuration preset through `configured_parameters`, so it must cite the
-    configuration by version and never read its history: under the role that read is a permission error."""
+    """The Searches run as the least-privilege search role (`req-grid-search-readonly-role`). A page's Search reaches
+    the configuration preset through `configured_parameters`, so it must cite the configuration by version and never
+    read its history. Since TAP 0.7.1 the role is granted the history tables and a history read needs
+    `grid.read_history` (`req-grid-history-read-capability`), which a page's viewer need not hold; so the runners are
+    held to reading no configuration history at all, checked on the SQL they send."""
 
     @staticmethod
-    def _as_search_role(run: Any) -> Any:
+    def _as_search_role(run: Any) -> tuple[Any, list[str]]:
         from django.conf import settings as django_settings
         from django.db import connections
+        from django.test.utils import CaptureQueriesContext
 
         from tap_grid.search_role import provision_search_role, search_role_name
 
@@ -263,18 +266,16 @@ class TestSearchRole:
         try:
             with conn.cursor() as cur:
                 cur.execute(f'SET ROLE "{search_role_name()}"')
-            return run()
+            with (
+                CaptureQueriesContext(conn) as default_sql,
+                CaptureQueriesContext(connections["search_readonly"]) as search_sql,
+            ):
+                result = run()
+            return result, [q["sql"] for q in [*default_sql.captured_queries, *search_sql.captured_queries]]
         finally:
             with conn.cursor() as cur:
                 cur.execute("RESET ROLE")
             conn.close()
-
-    @pytest.mark.spec("req-stackarmor-vdr-config-4")
-    def test_the_role_is_not_granted_the_configuration_history(self) -> None:
-        from tap_cares.models import RunConfiguration
-        from tap_grid.search_role import search_role_grant_tables
-
-        assert RunConfiguration.history.model._meta.db_table not in search_role_grant_tables()
 
     @pytest.mark.spec("req-stackarmor-vdr-config-4")
     def test_every_runner_reads_a_configuration_preset_as_the_search_role(self, collectors: Any) -> None:
@@ -295,7 +296,12 @@ class TestSearchRole:
             out["finding"] = stackarmor_finding(None, keys, db_alias="default")  # type: ignore[arg-type]
             return out
 
-        results = self._as_search_role(run)
+        from tap_cares.models import RunConfiguration
+
+        results, sql = self._as_search_role(run)
+        history = RunConfiguration.history.model._meta.db_table
+        assert sql, "no SQL was captured, so the history check below would prove nothing"
+        assert not [s for s in sql if history in s], f"a runner read {history}"
         (row,) = results["pain"]["rows"]
         assert (row["m"], row["pain"], row["fedramp_class"]) == (0, "N3", "b")  # the preset, not the memo
         for name, out in results.items():
