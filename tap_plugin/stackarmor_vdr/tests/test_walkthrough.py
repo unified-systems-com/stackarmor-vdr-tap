@@ -142,3 +142,16 @@ class TestText:
         assert "impact" in built["steps"][11]["summary"] and "agency flag" in built["steps"][11]["summary"]
         clean = build(row_for((H, H, H), (M, M, M), 1), extra(), PARAMS)["steps"][11]
         assert "the class" in clean["summary"]  # the class is always an input default
+
+
+class TestHostDecidedProfile:
+    @pytest.mark.spec("req-stackarmor-vdr-finding-5")
+    def test_a_host_profile_over_an_unstamped_program_is_not_assumed(self) -> None:
+        """A row its host decides is `classified`; the unstamped program behind it does not mark the profile assumed
+        (PR# 62 review, Codex)."""
+        row = row_for((H, H, H), (M, M, M), 1, profile_source="host", multi_agency_source="stamp")
+        ex = extra()
+        ex["programs"] = [{"name": "prog", "levels": (H, H, H), "source": "default", "m": None}]
+        built = build(row, ex, PARAMS)
+        marked = {b["key"] for b in built["breakdown"] if b["assumed"]}
+        assert "profile" not in marked and "pain" not in marked

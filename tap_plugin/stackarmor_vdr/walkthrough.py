@@ -50,8 +50,9 @@ def _hours_text(hours: int | None, pain: str) -> str:
 def _assumptions(row: dict[str, Any], extra: dict[str, Any]) -> list[tuple[str, str]]:
     """`(short name, why)` for each value resting on a default."""
     out: list[tuple[str, str]] = []
-    programs = extra["programs"]
-    if row["classification"] == "unclassified" or any(p["source"] in ASSUMED_SOURCES for p in programs):
+    # The row's classification is the whole answer: a host or group that decides the row supersedes an unstamped
+    # program behind it, and a program-level row is already `unclassified` when any program it reduces is.
+    if row["classification"] == "unclassified":
         out.append(("the profile", "an unclassified program counts as High on all three"))
     if row["impact_source"] == "assumed":
         out.append(("the impact", "no readable CVSS vector counts as High on all three"))
@@ -105,7 +106,7 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
         else SOURCE_TEXT.get(row["profile_source"], row["profile_source"])
     )
     assumed_list = _assumptions(row, extra)
-    profile_assumed = row["classification"] == "unclassified" or any(p["source"] in ASSUMED_SOURCES for p in programs)
+    profile_assumed = row["classification"] == "unclassified"
     impact_assumed = row["impact_source"] == "assumed"
     agency_assumed = row["multi_agency_source"] == "assumed"
     lev_assumed = vuln["kev"] is None or vuln["epss"] is None
