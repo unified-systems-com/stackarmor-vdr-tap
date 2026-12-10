@@ -6,7 +6,8 @@ exposure and the deadline. `stackarmor-assets` shows the profile each node resol
 through `tap_grid.gryphon.read_scope` with the caller's `db_alias`, return rows and write nothing; the Search nodes that point
 at them are the instance's.
 
-A row whose `profile_source` is `unclassified` or `container`, or whose `multi_agency_source` is `assumed`, is the
+A row whose `classification` is `unclassified` (its profile rests on the unclassified default: `profile_source` `default`
+or `empty-stamp`, or a container with such a program), or whose `multi_agency_source` is `assumed`, is the
 conservative compatibility result and is not an evidenced, agency-specific derivation of the method. Every row is also
 ``uncapped``: the memo's intended-use ceiling is not applied, so every result is the uncapped (compatibility) subset.
 
@@ -41,6 +42,9 @@ from ..policy import PolicyError, validate_policy
 from ..score import score
 
 PROFILES_EDGE = "PROFILES_PROGRAM__stackarmor_vdr"
+PROFILES_HOST_EDGE = "PROFILES_HOST__stackarmor_vdr"
+PROFILES_GROUP_EDGE = "PROFILES_HOST_GROUP__stackarmor_vdr"
+MEMBER_OF_GROUP_EDGE = "MEMBER_OF_HOST_GROUP__computing_core"
 ARCHETYPE_EDGE = "USES_ARCHETYPE__stackarmor_vdr"
 RUNS_PROGRAM_EDGE = "RUNS_PROGRAM__computing_core"
 DEFAULT_MAX_RESULTS = 1000
@@ -106,6 +110,8 @@ NO_FACTORS: dict[str, Any] = {"likely_exploitable": None, "internet_reachable": 
 #: The names of the method's seeded policy records (`stackarmor_vdr__method_policy`, `req-stackarmor-vdr-policy`), one
 #: per documented default. A row that used a default names it in its provenance, and the method writer cites the record.
 DEFAULT_UNCLASSIFIED = "unclassified_is_high"
+#: The profile sources that rest on the unclassified default: no stamp, or a stamp that leaves an objective without a value.
+UNCLASSIFIED_SOURCES = ("default", "empty-stamp")
 DEFAULT_MISSING_VECTOR = "missing_vector_is_high"
 DEFAULT_AGENCY_FLAG = "unstated_agency_flag_is_one"
 DEFAULT_UNOBSERVED_LEV = "unobserved_is_likely_exploitable"
@@ -228,9 +234,16 @@ def _fmt(value: Decimal) -> str:
 
 
 def _stamp_triples(
-    program_ids: list[str], scheme: str, *, db_alias: str, cited: dict[str, set[str]] | None = None
+    program_ids: list[str],
+    scheme: str,
+    *,
+    db_alias: str,
+    cited: dict[str, set[str]] | None = None,
+    edge_type: str = PROFILES_EDGE,
+    stamps_of: dict[str, set[str]] | None = None,
 ) -> dict[str, list[tuple[tuple[str | None, ...], tuple[str, ...], int | None]]]:
-    """For each program, one `(levels, origins, multi_agency)` per stamp of the scheme.
+    """For each target (a program, host or host group, by ``edge_type``), one `(levels, origins, multi_agency)` per stamp
+    of the scheme. ``stamps_of`` receives, per target, the entity ids of the stamps read.
 
     ``levels`` is the stamp's value per objective (an explicit value, else the highest value of the archetypes it names,
     else None), and ``origins`` is `explicit`, `archetype` or `none` for each. When ``cited`` is given, it receives, per
@@ -239,7 +252,7 @@ def _stamp_triples(
     scope = read_scope.DEFAULT_SCOPE
     edges = read_scope.edge_relation(scope, db_alias=db_alias)
     pairs = list(
-        edges.filter(edge_type=PROFILES_EDGE, to_entity_id__in=program_ids).values_list(
+        edges.filter(edge_type=edge_type, to_entity_id__in=program_ids).values_list(
             "from_entity_id", "to_entity_id"
         )
     )
@@ -267,6 +280,8 @@ def _stamp_triples(
         if row is None:
             continue  # another scheme, or tombstoned
         named = [archetypes[a] for a in names.get(str(stamp), []) if a in archetypes]
+        if stamps_of is not None:
+            stamps_of.setdefault(str(program), set()).add(str(stamp))
         if cited is not None:
             cited.setdefault(str(program), set()).add(str(stamp))
             cited[str(program)].update(a for a in names.get(str(stamp), []) if a in archetypes)
@@ -288,21 +303,32 @@ def _stamp_triples(
 
 
 def resolve_programs(
-    program_ids: list[str], scheme: str, *, db_alias: str, cited: dict[str, set[str]] | None = None
+    program_ids: list[str],
+    scheme: str,
+    *,
+    db_alias: str,
+    cited: dict[str, set[str]] | None = None,
+    edge_type: str = PROFILES_EDGE,
+    stamps_of: dict[str, set[str]] | None = None,
 ) -> dict[str, tuple[tuple[str, str, str], str, bool, int | None]]:
-    """`{program: ((cr, ir, ar), profile_source, stamped, multi_agency)}`.
+    """`{target: ((cr, ir, ar), profile_source, stamped, multi_agency)}`, for programs or, by ``edge_type``, hosts or groups.
 
-    An unstamped program is High and `unclassified`. `multi_agency` is the highest value any of the program's stamps states
+    An unstamped target is High and `default`; a target whose stamps leave an objective with no value (no explicit value and
+    no readable archetype) is High there and `empty-stamp`. `multi_agency` is the highest value any of the target's stamps states
     (1 beats 0), or None when no stamp states one.
     """
-    stamps = _stamp_triples(sorted(set(program_ids)), scheme, db_alias=db_alias, cited=cited)
+    stamps = _stamp_triples(
+        sorted(set(program_ids)), scheme, db_alias=db_alias, cited=cited, edge_type=edge_type, stamps_of=stamps_of
+    )
     out: dict[str, tuple[tuple[str, str, str], str, bool, int | None]] = {}
     for program in set(program_ids):
         found = stamps.get(program, [])
         profile = reduce_profiles([levels for levels, _, _ in found])
         origins = {origin for _, got, _ in found for origin in got}
-        if not found or "none" in origins:
-            source = "unclassified"
+        if not found:
+            source = "default"
+        elif "none" in origins:
+            source = "empty-stamp"
         elif "archetype" in origins:
             source = "archetype"
         else:
@@ -382,6 +408,20 @@ def pain_rows(p: dict[str, Any], *, db_alias: str) -> list[dict[str, Any]]:
     return out
 
 
+def host_groups(host_ids: set[str], *, db_alias: str) -> dict[str, set[str]]:
+    """`{host: its host groups}` through computing_core's `MEMBER_OF_HOST_GROUP`; a host may be in several groups."""
+    out: dict[str, set[str]] = defaultdict(set)
+    if not host_ids:
+        return out
+    for host, group in (
+        read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias=db_alias)
+        .filter(edge_type=MEMBER_OF_GROUP_EDGE, from_entity_id__in=sorted(host_ids))
+        .values_list("from_entity_id", "to_entity_id")
+    ):
+        out[str(host)].add(str(group))
+    return out
+
+
 def score_rows(
     reach: list[dict[str, Any]], p: dict[str, Any], *, factors: list[dict[str, Any]], db_alias: str
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
@@ -394,7 +434,30 @@ def score_rows(
     """
     program_ids = [prog["id"] for row in reach for prog in row["programs"]]
     cited: dict[str, set[str]] = {}
-    resolved = resolve_programs(program_ids, p["scheme"], db_alias=db_alias, cited=cited)
+    stamps_of: dict[str, set[str]] = {}
+    resolved = resolve_programs(program_ids, p["scheme"], db_alias=db_alias, cited=cited, stamps_of=stamps_of)
+    # The host and host-group levels (req-stackarmor-vdr-stamp-10, -11): read once for every row's host.
+    hosts = {str(r["host_id"]) for r in reach if r.get("host_id")}
+    groups_of = host_groups(hosts, db_alias=db_alias)
+    by_host = {
+        h: v
+        for h, v in resolve_programs(
+            sorted(hosts), p["scheme"], db_alias=db_alias, cited=cited, edge_type=PROFILES_HOST_EDGE, stamps_of=stamps_of
+        ).items()
+        if v[2]
+    }
+    by_group = {
+        g: v
+        for g, v in resolve_programs(
+            sorted({g for gs in groups_of.values() for g in gs}),
+            p["scheme"],
+            db_alias=db_alias,
+            cited=cited,
+            edge_type=PROFILES_GROUP_EDGE,
+            stamps_of=stamps_of,
+        ).items()
+        if v[2]
+    }
     vulns = _vulnerabilities([row["vuln_id"] for row in reach if row.get("vuln_id")], db_alias=db_alias)
     types = _entity_types(
         {x for r in reach for x in (r["owner_id"], r["component_id"], r["container_id"]) if x}, db_alias=db_alias
@@ -413,25 +476,46 @@ def score_rows(
     rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for r, backed in zip(reach, factors, strict=True):
         defaults: set[str] = set()
-        if r["owner_kind"] == "program" and r.get("owner_id") in resolved:
+        host = str(r["host_id"]) if r.get("host_id") else None
+        involved_programs = [r["owner_id"]] if r["owner_kind"] == "program" else [prog["id"] for prog in r["programs"]]
+        program_stamped = any(resolved.get(prog, (None, None, False))[2] for prog in involved_programs if prog)
+        level_targets: list[str] = []  # the host or groups whose stamps decide the row, below the program level
+        if not program_stamped and host in by_host:
+            level_targets, profile_source, table = [host], "host", by_host
+        elif not program_stamped and any(g in by_group for g in groups_of.get(host or "", ())):
+            level_targets = sorted(g for g in groups_of[host or ""] if g in by_group)
+            profile_source, table = "group", by_group
+        if level_targets:
+            # Program, then host, then group (Q5c); stricter per objective only among the profiles of one level.
+            cr_ir_ar = reduce_profiles([table[t][0] for t in level_targets])
+            stated_all = [table[t][3] for t in level_targets]
+            involved = level_targets
+            if any(table[t][1] in UNCLASSIFIED_SOURCES for t in level_targets):
+                defaults.add(DEFAULT_UNCLASSIFIED)
+        elif not program_stamped:
+            # No stamp at any level: the unclassified default, High on all three (req-stackarmor-vdr-stamp-12).
+            cr_ir_ar, profile_source, stated_all = reduce_profiles([]), "default", [None]
+            involved = [prog for prog in involved_programs if prog]
+            defaults.add(DEFAULT_UNCLASSIFIED)
+        elif r["owner_kind"] == "program" and r.get("owner_id") in resolved:
             cr_ir_ar, profile_source, _, stated = resolved[r["owner_id"]]
             stated_all = [stated]
             involved = [r["owner_id"]]
-            if profile_source == "unclassified":
+            if profile_source in UNCLASSIFIED_SOURCES:
                 defaults.add(DEFAULT_UNCLASSIFIED)
         elif r["owner_kind"] == "program":
             # A program owner the grid no longer names (an exposure the reach dropped): nothing is known, so High.
-            cr_ir_ar, profile_source, stated_all, involved = reduce_profiles([]), "unclassified", [None], []
+            cr_ir_ar, profile_source, stated_all, involved = reduce_profiles([]), "default", [None], []
             defaults.add(DEFAULT_UNCLASSIFIED)
         else:
             # A container (or an owner the grid could not name) is the reduction of the programs involved.
             involved = [prog["id"] for prog in r["programs"]]
             cr_ir_ar = reduce_profiles([resolved[prog][0] for prog in involved])
-            # A row with no owner and no program behind it is nothing's profile: unclassified, as for a program the grid
+            # A row with no owner and no program behind it is nothing's profile: the default, as for a program the grid
             # no longer names; with programs (an exposure degraded to no owner) it is their reduction, as for a container.
-            profile_source = "container" if involved or r["owner_kind"] == "container" else "unclassified"
+            profile_source = "container" if involved or r["owner_kind"] == "container" else "default"
             stated_all = [resolved[prog][3] for prog in involved] or [None]
-            if not involved or any(resolved[prog][1] == "unclassified" for prog in involved):
+            if not involved or any(resolved[prog][1] in UNCLASSIFIED_SOURCES for prog in involved):
                 defaults.add(DEFAULT_UNCLASSIFIED)  # no program, or one with no stamp or archetype: High
         # The flag: what the stamps say, the higher value winning; a program that says nothing counts as the input default.
         multi_agency = max(p["multi_agency"] if m is None else m for m in stated_all)
@@ -463,6 +547,7 @@ def score_rows(
         )
         column = exposure_column(lev, backed["internet_reachable"])
         inputs = {x for prog in involved for x in cited.get(prog, ())}
+        profiles = sorted({x for target in involved for x in stamps_of.get(target, ())})
         row = {
             "finding_id": r["finding_id"],
             "vuln_id": r["vuln_id"],
@@ -479,7 +564,13 @@ def score_rows(
             "owner": r["owner"],
             "row_key": row_key(r),
             "scheme": p["scheme"],
+            "host_id": r.get("host_id"),
+            "host": r.get("host"),
             "profile_source": profile_source,
+            # Separate from where the profile came from: whether it rests on the unclassified default (High on all
+            # three). atc2's Q-rs1 ruling under George's V4 text ("the row is unclassified and its source reads default").
+            "classification": "unclassified" if DEFAULT_UNCLASSIFIED in defaults else "classified",
+            "profiles": profiles,
             "impact_source": impact.source,
             "c": impact.c,
             "i": impact.i,
@@ -540,7 +631,8 @@ def stackarmor_summary(search: Search, inputs: dict[str, Any], *, db_alias: str,
     """Counts of the `stackarmor-pain` rows, for charts and cards (`req-stackarmor-vdr-summary`).
 
     `by_pain`: one row for each N-level N1 to N5 (`pain`, `rows`, `percent`). `assumptions`: one row of counts
-    (`rows`, `unclassified`, `container_owned`, `archetype`, `override`, `assumed_impact`, `assumed_agency`,
+    (`rows`, `unclassified` (rows whose `classification` is `unclassified`), `empty_stamp`, `container_owned`, `host`,
+    `group`, `default`, `archetype`, `override`, `assumed_impact`, `assumed_agency`,
     `stamped_agency`), so a reader sees how much of the result is the conservative result.
     """
     props = SUMMARY_INPUT_SCHEMA["properties"]
@@ -567,8 +659,12 @@ def stackarmor_summary(search: Search, inputs: dict[str, Any], *, db_alias: str,
         out = [
             {
                 "rows": len(rows),
-                "unclassified": source.get("unclassified", 0),
+                "unclassified": sum(1 for r in rows if r["classification"] == "unclassified"),
+                "empty_stamp": source.get("empty-stamp", 0),
                 "container_owned": source.get("container", 0),
+                "host": source.get("host", 0),
+                "group": source.get("group", 0),
+                "default": source.get("default", 0),
                 "archetype": source.get("archetype", 0),
                 "override": source.get("override", 0),
                 "assumed_impact": sum(1 for r in rows if r["impact_source"] == "assumed"),
@@ -610,7 +706,7 @@ def stackarmor_assets(search: Search, inputs: dict[str, Any], *, db_alias: str, 
                 "asset": names.get(asset, ""),
                 "scheme": p["scheme"],
                 "programs": len(programs),
-                "classified": sum(1 for prog in programs if resolved[prog][1] != "unclassified"),
+                "classified": sum(1 for prog in programs if resolved[prog][1] not in UNCLASSIFIED_SOURCES),
                 "cr": cr,
                 "ir": ir,
                 "ar": ar,

@@ -199,20 +199,31 @@ class TestProfiles:
     @pytest.mark.spec("req-stackarmor-vdr-stamp-3")
     @pytest.mark.spec("req-stackarmor-vdr-archetypes-3")
     def test_a_program_with_no_stamp_is_high_and_unclassified(self) -> None:
+        """No stamp on the program, its host or a group: the default, High on all three (stamp-12)."""
         Estate()
         row = one()
-        assert (levels(row), row["profile_source"]) == (("high", "high", "high"), "unclassified")
+        assert (levels(row), row["profile_source"], row["classification"]) == (
+            ("high", "high", "high"),
+            "default",
+            "unclassified",
+        )
 
     @pytest.mark.spec("req-stackarmor-vdr-stamp-3")
-    def test_a_stamp_that_says_nothing_is_unclassified(self) -> None:
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-14")
+    def test_a_stamp_that_says_nothing_is_an_empty_stamp_and_unclassified(self) -> None:
         Estate().stamp()
-        assert one()["profile_source"] == "unclassified"
+        row = one()
+        assert (row["profile_source"], row["classification"]) == ("empty-stamp", "unclassified")
 
     @pytest.mark.spec("req-stackarmor-vdr-stamp-4")
     def test_an_explicit_objective_beats_the_archetype_and_leaves_the_others(self) -> None:
         Estate().stamp(archetype="app_tier", cr="low")
         row = one()
-        assert (levels(row), row["profile_source"]) == (("low", "medium", "medium"), "archetype")
+        assert (levels(row), row["profile_source"], row["classification"]) == (
+            ("low", "medium", "medium"),
+            "archetype",
+            "classified",
+        )
 
     @pytest.mark.spec("req-stackarmor-vdr-stamp-4")
     def test_explicit_on_all_three_is_an_override(self) -> None:
@@ -221,10 +232,15 @@ class TestProfiles:
         assert (levels(row), row["profile_source"]) == (("low", "low", "medium"), "override")
 
     @pytest.mark.spec("req-stackarmor-vdr-stamp-4")
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-14")
     def test_one_explicit_objective_alone_leaves_the_rest_high_and_unclassified(self) -> None:
         Estate().stamp(cr="low")
         row = one()
-        assert (levels(row), row["profile_source"]) == (("low", "high", "high"), "unclassified")
+        assert (levels(row), row["profile_source"], row["classification"]) == (
+            ("low", "high", "high"),
+            "empty-stamp",
+            "unclassified",
+        )
 
     @pytest.mark.spec("req-stackarmor-vdr-archetypes-6")
     def test_several_archetypes_take_the_per_objective_maximum(self) -> None:
@@ -243,7 +259,7 @@ class TestProfiles:
     @pytest.mark.spec("req-stackarmor-vdr-search-9")
     def test_only_stamps_of_the_searchs_scheme_count(self) -> None:
         Estate().stamp("a", scheme="other", archetype="dev_test")
-        assert one(scheme="stackarmor")["profile_source"] == "unclassified"
+        assert one(scheme="stackarmor")["profile_source"] == "default"
         assert one(scheme="other")["profile_source"] == "archetype"
 
     @pytest.mark.spec("req-stackarmor-vdr-archetypes-2")
@@ -258,7 +274,7 @@ class TestProfiles:
         Estate().stamp(archetype="app_tier")
         delete_node(sa.Archetype.objects.live().get(name="app_tier").entity_id)
         row = one()
-        assert (levels(row), row["profile_source"]) == (("high", "high", "high"), "unclassified")
+        assert (levels(row), row["profile_source"]) == (("high", "high", "high"), "empty-stamp")
 
 
 class TestAgencyFlag:
@@ -345,7 +361,7 @@ class TestSummary:
         (row,) = pain.stackarmor_summary(None, {"view": "assumptions"}, db_alias="default")["rows"]  # type: ignore[arg-type]
         assert (
             row["rows"],
-            row["unclassified"],
+            row["default"],
             row["assumed_impact"],
             row["assumed_agency"],
             row["stamped_agency"],
@@ -676,7 +692,7 @@ class TestFindingWalkthrough:
     def test_an_ownerless_row_is_told_as_having_no_owner(self) -> None:
         estate = Estate()
         lone = self.ownerless(estate)
-        assert lone["profile_source"] == "unclassified" and levels(lone) == ("high", "high", "high")
+        assert lone["profile_source"] == "default" and levels(lone) == ("high", "high", "high")
         out = self.walk(finding_id=lone["finding_id"], row_key=lone["row_key"])
         steps = {r["title"]: r for r in out["rows"] if r["kind"] == "step"}
         text = " ".join(s["summary"] + " " + s["detail"] for s in steps.values())
@@ -686,7 +702,7 @@ class TestFindingWalkthrough:
         assert "no owner" in steps["The Finding"]["summary"] and "no owner" in steps["The Owner"]["summary"]
         assert "container" not in steps["The Profile"]["summary"] and "owner is rated" not in steps["The Profile"]["summary"]
         profile = {i["label"]: i for i in steps["The Profile"]["results"]}
-        assert profile["Requirements from"]["value"] == "unclassified" and profile["Requirements from"]["assumed"]
+        assert profile["Requirements from"]["value"] == "default" and profile["Requirements from"]["assumed"]
 
     @pytest.mark.spec("req-stackarmor-vdr-finding-10")
     def test_registered_and_read_only(self) -> None:
@@ -699,3 +715,147 @@ class TestFindingWalkthrough:
         before = Entity.objects.count()
         self.walk(**self.keys(one()))
         assert Entity.objects.count() == before
+
+
+FOUND_ON = "FOUND_ON_COMPLIANCE_TARGET__compliance_core"
+MEMBER_OF = "MEMBER_OF_HOST_GROUP__computing_core"
+
+
+class VmEstate:
+    """SAV-2 (stackarmor-vdr-tap#61): VM hosts a scanner found findings on, with no program or container on the grid."""
+
+    def __init__(self) -> None:
+        self.vuln = _node(VULN, {"vuln_id": "CVE-2099-0005", "title": "t", "kev": False, "epss_score": 0.0,
+                                 "cvss_vector": HHH, "cvss_version": "3.1"})  # fmt: skip
+        self.package = _node(C + "package", {"ecosystem": "rpm", "name": "openssl-libs", "version": "3.0.0-1.example"})
+        self.n = 0
+
+    def host(self, name: str) -> Entity:
+        host = _node(C + "host", {"stable_id": name, "kind": "virtual_machine"}, dimensions={"tap.computing.host_type": "aws-ec2"})
+        _edge(host, "INSTALLS_PACKAGE", self.package)
+        return host
+
+    def group(self, name: str) -> Entity:
+        from tap_plugin.computing_core.key_dimensions import AWS_TAG, aws_tag_group_stable_id
+
+        return _node(
+            C + "host_group", {"stable_id": aws_tag_group_stable_id("app", name), "name": name},
+            dimensions={"tap.computing.host_group_type": AWS_TAG},
+        )  # fmt: skip
+
+    def finding(self, host: Entity, key: str = "F-1") -> Entity:
+        finding = _node(FINDING, {"source": "t", "source_key": key, "name": key, "status": "open"})
+        create_edge(finding, self.vuln, "CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core")
+        create_edge(self.package, finding, "CARRIES_COMPLIANCE_FINDING__compliance_core")
+        create_edge(finding, host, FOUND_ON)
+        return finding
+
+    def stamp(self, target: Entity, edge: str, **levels: Any) -> Entity:
+        self.n += 1
+        stamp = _node(
+            "stackarmor_vdr__asset_profile",
+            {"source": "test", "stamp_key": f"s{self.n}", "scheme": "stackarmor", "rationale": "because", **levels},
+        )
+        create_edge(stamp, target, edge)
+        return stamp
+
+
+HOST_EDGE = "PROFILES_HOST__stackarmor_vdr"
+GROUP_EDGE = "PROFILES_HOST_GROUP__stackarmor_vdr"
+MMM1 = {"cr": "medium", "ir": "medium", "ar": "medium", "multi_agency": 1}
+
+
+class TestHostAndGroupProfiles:
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-11")
+    def test_v1_a_host_in_a_group_scores_from_the_groups_profile(self) -> None:
+        e = VmEstate()
+        host, group = e.host("host-1.example"), e.group("example-app-group")
+        create_edge(host, group, MEMBER_OF)
+        stamp = e.stamp(group, GROUP_EDGE, **MMM1)
+        e.finding(host)
+        row = one()
+        assert (levels(row), row["m"], row["profile_source"]) == (("medium", "medium", "medium"), 1, "group")
+        assert (row["owner_kind"], row["host_id"], row["profiles"]) == ("host", str(host.pk), [str(stamp.pk)])
+
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-10")
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-12")
+    def test_v2_the_hosts_own_profile_beats_its_groups(self) -> None:
+        e = VmEstate()
+        host, group = e.host("host-1.example"), e.group("example-app-group")
+        create_edge(host, group, MEMBER_OF)
+        e.stamp(group, GROUP_EDGE, **MMM1)
+        own = e.stamp(host, HOST_EDGE, cr="high", ir="high", ar="high")
+        e.finding(host)
+        row = one()
+        assert (levels(row), row["profile_source"], row["profiles"]) == (("high", "high", "high"), "host", [str(own.pk)])
+
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-11")
+    def test_v3_a_new_host_in_the_group_scores_from_it_on_its_first_run(self) -> None:
+        e = VmEstate()
+        group = e.group("example-app-group")
+        e.stamp(group, GROUP_EDGE, **MMM1)
+        e.finding(e.host("host-1.example"), "F-0")  # an existing member with no group edge: not scored from the group
+        newcomer = e.host("host-2.example")
+        create_edge(newcomer, group, MEMBER_OF)
+        finding = e.finding(newcomer, "F-5")
+        (row,) = [r for r in run() if r["finding_id"] == str(finding.pk)]
+        assert (levels(row), row["profile_source"]) == (("medium", "medium", "medium"), "group")
+
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-12")
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-14")
+    def test_v4_a_host_in_no_group_with_no_profile_reads_default(self) -> None:
+        e = VmEstate()
+        e.finding(e.host("host-1.example"))
+        row = one()
+        assert (levels(row), row["profile_source"], row["profiles"]) == (("high", "high", "high"), "default", [])
+        assert (row["classification"], row["multi_agency_source"]) == ("unclassified", "assumed")
+
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-11")
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-12")
+    def test_v5_a_removed_group_profile_falls_to_default_on_the_next_run(self) -> None:
+        e = VmEstate()
+        host, group = e.host("host-1.example"), e.group("example-app-group")
+        create_edge(host, group, MEMBER_OF)
+        stamp = e.stamp(group, GROUP_EDGE, **MMM1)
+        e.finding(host)
+        assert one()["profile_source"] == "group"
+        delete_node(stamp.pk)
+        row = one()
+        assert (levels(row), row["profile_source"]) == (("high", "high", "high"), "default")
+
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-13")
+    def test_v6_two_profiles_at_one_level_take_the_stricter_per_objective_and_name_both(self) -> None:
+        e = VmEstate()
+        host = e.host("host-1.example")
+        groups = [e.group("example-app-group"), e.group("example-tag-group")]
+        stamps = []
+        for group, values in zip(groups, ({"cr": "medium", "ir": "medium", "ar": "medium"}, {"cr": "high", "ir": "low", "ar": "medium"}), strict=True):
+            create_edge(host, group, MEMBER_OF)
+            stamps.append(e.stamp(group, GROUP_EDGE, **values))
+        e.finding(host)
+        row = one()
+        assert (levels(row), row["profile_source"]) == (("high", "medium", "medium"), "group")
+        assert row["profiles"] == sorted(str(s.pk) for s in stamps)
+
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-12")
+    def test_a_stamped_program_beats_the_hosts_profile(self) -> None:
+        estate = Estate()
+        estate.stamp(cr="low", ir="low", ar="low")
+        image_stamp = _node(
+            "stackarmor_vdr__asset_profile",
+            {"source": "test", "stamp_key": "host", "scheme": "stackarmor", "rationale": "because", "cr": "high", "ir": "high", "ar": "high"},
+        )  # fmt: skip
+        create_edge(image_stamp, estate.image, HOST_EDGE)
+        row = one()
+        assert (levels(row), row["profile_source"]) == (("low", "low", "low"), "override")
+
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-12")
+    def test_an_unstamped_program_falls_to_its_hosts_profile(self) -> None:
+        estate = Estate()
+        host_stamp = _node(
+            "stackarmor_vdr__asset_profile",
+            {"source": "test", "stamp_key": "host", "scheme": "stackarmor", "rationale": "because", "cr": "low", "ir": "medium", "ar": "low"},
+        )  # fmt: skip
+        create_edge(host_stamp, estate.image, HOST_EDGE)
+        row = one()
+        assert (levels(row), row["profile_source"], row["host_id"]) == (("low", "medium", "low"), "host", str(estate.image.pk))

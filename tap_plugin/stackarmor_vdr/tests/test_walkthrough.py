@@ -26,7 +26,7 @@ def row_for(impact: tuple[str, str, str], req: tuple[str, str, str], m: int, **o
     row = {
         "cve": "CVE-2026-1", "vuln_id": "v", "component": "libfoo", "component_type": "package", "owner": "app",
         "owner_kind": "program", "container": "c", "c": impact[0], "i": impact[1], "a": impact[2], "impact_source": "vector",
-        "subsequent": None, "cr": req[0], "ir": req[1], "ar": req[2], "profile_source": "archetype",
+        "subsequent": None, "cr": req[0], "ir": req[1], "ar": req[2], "profile_source": "archetype", "classification": "classified",
         "u": f"{result.u:.6f}", "s": f"{result.s:.6f}", "word": result.word, "m": m, "multi_agency_source": "stamp",
         "pain": result.pain, "lev": True, "irv": True, "column": "lev_irv", "fedramp_class": "d", "deadline_hours": 168,
         "uncapped": True,
@@ -106,10 +106,10 @@ class TestText:
             row["profile_source"] = "container"
             ex["programs"] = [{"name": f"prog{n}", "levels": (M, M, M), "source": "archetype", "m": 1} for n in range(3)]
         if variant == "no_owner":
-            row.update(owner_kind="none", owner=None, container=None, profile_source="unclassified", cr=H, ir=H, ar=H)
+            row.update(owner_kind="none", owner=None, container=None, profile_source="default", classification="unclassified", cr=H, ir=H, ar=H)
             ex["programs"] = []
         if variant == "assumed":
-            row.update(impact_source="assumed", multi_agency_source="assumed", profile_source="unclassified")
+            row.update(impact_source="assumed", multi_agency_source="assumed", profile_source="default", classification="unclassified")
             ex["vuln"] = {**ex["vuln"], "kev": None, "epss": None, "vector": None}
             ex["factors"] = {"likely_exploitable": None, "internet_reachable": None}
         steps = build(row, ex, PARAMS)["steps"]

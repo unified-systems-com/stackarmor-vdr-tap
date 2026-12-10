@@ -1,0 +1,17 @@
+{
+  "slug": "PROFILES_HOST_GROUP__stackarmor_vdr",
+  "name": "Profiles Host Group",
+  "description": "A stackArmor asset profile describes a group of hosts managed together, such as an autoscaling group, so a host launched into the group is scored from it on its first run. The host group belongs to computing_core, which this plugin depends on. Ruled 2026-12-10 (stackarmor-vdr-tap#61).",
+  "sources": [
+    "stackarmor_vdr__asset_profile"
+  ],
+  "targets": [
+    "computing_core__host_group"
+  ],
+  "identity": {
+    "discriminators": []
+  },
+  "default_dimensions": {
+    "fedramp.rule": "vdr"
+  }
+}

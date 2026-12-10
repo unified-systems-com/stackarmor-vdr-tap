@@ -161,11 +161,16 @@ class TestStamp:
             assert slug not in model.CONTAINMENT_EDGES
 
     @pytest.mark.spec("req-stackarmor-vdr-stamp-8")
-    def test_the_plugin_ships_no_model_or_edge_beyond_its_three_and_the_two(self) -> None:
+    def test_the_plugin_ships_no_model_or_edge_beyond_its_three_and_the_four(self) -> None:
         manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
         assert manifest.count("stackarmor_vdr__") == 3  # the stamp, the archetype and the method policy
         assert sorted(p.name for p in (PACKAGE / "edges").iterdir()) == sorted(
-            [f"{PROFILES}.edge.json", f"{USES}.edge.json"]
+            [
+                f"{PROFILES}.edge.json",
+                "PROFILES_HOST__stackarmor_vdr.edge.json",
+                "PROFILES_HOST_GROUP__stackarmor_vdr.edge.json",
+                f"{USES}.edge.json",
+            ]
         )
 
 

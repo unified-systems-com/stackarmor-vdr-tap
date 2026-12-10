@@ -25,6 +25,8 @@ stackarmor_vdr__method_policy = "tap_plugin.stackarmor_vdr.models.method_policy.
 
 [edges]
 PROFILES_PROGRAM__stackarmor_vdr = "edges/PROFILES_PROGRAM__stackarmor_vdr.edge.json"
+PROFILES_HOST__stackarmor_vdr = "edges/PROFILES_HOST__stackarmor_vdr.edge.json"
+PROFILES_HOST_GROUP__stackarmor_vdr = "edges/PROFILES_HOST_GROUP__stackarmor_vdr.edge.json"
 USES_ARCHETYPE__stackarmor_vdr = "edges/USES_ARCHETYPE__stackarmor_vdr.edge.json"
 
 [grift]
