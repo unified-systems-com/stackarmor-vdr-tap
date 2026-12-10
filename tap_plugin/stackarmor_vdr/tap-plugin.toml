@@ -6,9 +6,9 @@ name = "StackArmor VDR"
 description = "The stackArmor deterministic, CVSS-environmental PAIN method for FedRAMP VDR: a finding's N-level and deadline from its CVSS impact, its asset's requirements and its exposure."
 
 depends_on = [
-    { slug = "fedramp_20x_vdr", min_version = "0.5.2", note = "import dependency: the Searches import reach_rows, reduce_profiles, exposure_column, backed_factors and deadline_hours; the method writer imports open_exposure_rows, evaluation_key and register_method and writes vdr_evaluation nodes with EVALUATES_EXPOSURE and CITES_INPUT edges and the method_defaults and run-configuration columns. v0.5.0 was the run-report release (tap >=0.6.4); v0.4.0 was the first with those columns, CITES_INPUT and documented_defaults (Q162). Floor v0.5.2: its release on the TAP 0.7.1 floor (tap#1760)." },
-    { slug = "computing_core", min_version = "0.13.1", note = "vocabulary dependency: PROFILES_PROGRAM targets computing_core__program and stackarmor-assets follows RUNS_PROGRAM. v0.13.0 is the first release that keys program by (runs_on, program_name, path, entry), so the base's exposures reference a program owner. Floor v0.13.1: its release on the TAP 0.7.1 floor (tap#1760)." },
-    { slug = "compliance_core", min_version = "0.9.3", note = "import dependency: the Searches read compliance_core vulnerability facts (CVSS vector, KEV, EPSS) from compliance_vulnerability nodes. v0.8.7 is the floor of the base. Floor v0.9.3: its release on the TAP 0.7.1 floor (tap#1760)." },
+    { slug = "fedramp_20x_vdr", min_version = "0.5.3", note = "import dependency: the Searches import reach_rows, reduce_profiles, exposure_column, backed_factors and deadline_hours; the method writer imports open_exposure_rows, evaluation_key and register_method and writes vdr_evaluation nodes with EVALUATES_EXPOSURE and CITES_INPUT edges and the method_defaults and run-configuration columns. v0.5.0 was the run-report release (tap >=0.6.4); v0.4.0 was the first with those columns, CITES_INPUT and documented_defaults (Q162). Floor v0.5.3: the first release whose reach rows name host_id, which the host and host-group profiles read (stackarmor-vdr-tap#61)." },
+    { slug = "computing_core", min_version = "0.13.2", note = "vocabulary dependency: PROFILES_PROGRAM targets computing_core__program and stackarmor-assets follows RUNS_PROGRAM. v0.13.0 is the first release that keys program by (runs_on, program_name, path, entry), so the base's exposures reference a program owner. PROFILES_HOST targets computing_core__host and PROFILES_HOST_GROUP targets computing_core__host_group; host groups are read through MEMBER_OF_HOST_GROUP. Floor v0.13.2: the first release with host_group and MEMBER_OF_HOST_GROUP." },
+    { slug = "compliance_core", min_version = "0.9.4", note = "import dependency: the Searches read compliance_core vulnerability facts (CVSS vector, KEV, EPSS) from compliance_vulnerability nodes. v0.8.7 is the floor of the base. Floor v0.9.4: the found-on edge that fedramp_20x_vdr 0.5.3 reads." },
 ]
 
 # Pure Python, no cryptography and no native dependencies.
@@ -44,4 +44,4 @@ stackarmor-finding = "tap_plugin.stackarmor_vdr.searches.finding.stackarmor_find
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "b1653d32eb476c7c7bc39eecabce078f142d45f3e948e89a56debc7f2a3e7aca"
+sha256 = "b1eda1422db7c68a02519ff2fa242e06dead395d9aebd449e2b3c0c69ed13fd8"
