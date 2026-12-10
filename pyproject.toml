@@ -7,14 +7,16 @@ name = "stackarmor-vdr-tap"
 description = "TAP StackArmor VDR plugin — the stackArmor deterministic, CVSS-environmental PAIN method for FedRAMP VDR."
 requires-python = ">=3.14"
 dynamic = ["version"]
-# Floors fedramp_20x_vdr 0.5.2, computing_core 0.13.1 and compliance_core 0.9.3: their releases on the TAP 0.7.1 floor (tap#1760).
+# Floors fedramp_20x_vdr 0.5.3 (reach rows name host_id: the host and host-group profiles read it), computing_core 0.13.2
+# (host_group and MEMBER_OF_HOST_GROUP, the PROFILES_HOST_GROUP target) and compliance_core 0.9.4 (the found-on edge
+# fedramp_20x_vdr 0.5.3 reads). Before: 0.5.2, 0.13.1 and 0.9.3, their releases on the TAP 0.7.1 floor (tap#1760).
 # fedramp_20x_vdr 0.5.0 was its run-report release (tap >=0.6.4); 0.4.0 was its first release with method_defaults, the
 # run-configuration columns, CITES_INPUT and register_method's documented_defaults (George, Q162). computing_core 0.13.0 was
 # its first release that keys program by (runs_on, program_name, path, entry), so a program owner is referenced on an exposure.
 dependencies = [
-    "fedramp-20x-vdr-tap>=0.5.2,<0.6",
-    "computing-core-tap>=0.13.1,<0.14",
-    "compliance-core-tap>=0.9.3,<0.10",
+    "fedramp-20x-vdr-tap>=0.5.3,<0.6",
+    "computing-core-tap>=0.13.2,<0.14",
+    "compliance-core-tap>=0.9.4,<0.10",
     "nh3>=0.3.7",
 ]
 

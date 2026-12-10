@@ -19,8 +19,13 @@ SOURCE_TEXT = {
     "override": "the stamp's own values",
     "archetype": "the archetype its stamp names",
     "container": "the programs the container runs",
-    "unclassified": "no stamp, so the conservative default",
+    "empty-stamp": "a stamp that leaves an objective with no value, so the conservative default",
+    "host": "the host's own stamp",
+    "group": "the stamp of the host's group",
+    "default": "no stamp on the program, the host or its group, so the conservative default",
 }
+#: The profile sources that rest on the unclassified default (High on all three).
+ASSUMED_SOURCES = ("empty-stamp", "default")
 
 
 def _lv(level: str) -> str:
@@ -45,8 +50,9 @@ def _hours_text(hours: int | None, pain: str) -> str:
 def _assumptions(row: dict[str, Any], extra: dict[str, Any]) -> list[tuple[str, str]]:
     """`(short name, why)` for each value resting on a default."""
     out: list[tuple[str, str]] = []
-    programs = extra["programs"]
-    if row["profile_source"] == "unclassified" or any(p["source"] == "unclassified" for p in programs):
+    # The row's classification is the whole answer: a host or group that decides the row supersedes an unstamped
+    # program behind it, and a program-level row is already `unclassified` when any program it reduces is.
+    if row["classification"] == "unclassified":
         out.append(("the profile", "an unclassified program counts as High on all three"))
     if row["impact_source"] == "assumed":
         out.append(("the impact", "no readable CVSS vector counts as High on all three"))
@@ -100,7 +106,7 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
         else SOURCE_TEXT.get(row["profile_source"], row["profile_source"])
     )
     assumed_list = _assumptions(row, extra)
-    profile_assumed = row["profile_source"] in ("unclassified",) or any(p["source"] == "unclassified" for p in programs)
+    profile_assumed = row["classification"] == "unclassified"
     impact_assumed = row["impact_source"] == "assumed"
     agency_assumed = row["multi_agency_source"] == "assumed"
     lev_assumed = vuln["kev"] is None or vuln["epss"] is None
@@ -149,7 +155,7 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
         + ("For a container, each requirement is the highest of its programs: " + "; ".join(_setters(programs, req)) + "." if container_owner else "")
         + ("With no owner there is no stamp, so all three are High." if no_owner and not programs else "")
         + " Weights: " + " / ".join(f"{k.title()} {v}" for k, v in rw.items()) + ".",
-        [_item(p["name"], f"{_lv(p['levels'][0])} / {_lv(p['levels'][1])} / {_lv(p['levels'][2])} ({p['source']})", p["source"] == "unclassified") for p in programs]
+        [_item(p["name"], f"{_lv(p['levels'][0])} / {_lv(p['levels'][1])} / {_lv(p['levels'][2])} ({p['source']})", p["source"] in ASSUMED_SOURCES) for p in programs]
         or [_item("Stamp", "none", True)],
         [_item("CR / IR / AR", profile_text, profile_assumed), _item("Requirements from", row["profile_source"], profile_assumed)],
     )  # fmt: skip

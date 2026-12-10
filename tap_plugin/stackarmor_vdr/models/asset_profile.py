@@ -1,4 +1,4 @@
-"""Asset profile: the stackArmor method's stamp on one program (`req-stackarmor-vdr-stamp`)."""
+"""Asset profile: the stackArmor method's stamp on one program, host or host group (`req-stackarmor-vdr-stamp`)."""
 
 from typing import Any, ClassVar
 
@@ -12,10 +12,11 @@ _AGENCY: dict[str, Any] = {"type": ["integer", "null"], "enum": [0, 1, None]}
 
 
 class AssetProfile(BaseModel):
-    """What one program requires of confidentiality, integrity and availability, by the method's judgment.
+    """What one program, host or host group requires of confidentiality, integrity and availability, by the method's judgment.
 
-    A stamp is a node of its own that points at the program it describes (`PROFILES_PROGRAM`), so adding the method changes
-    no node or edge that describes the system. It may name an archetype (`USES_ARCHETYPE`) and may carry explicit values
+    A stamp is a node of its own that points at what it describes (`PROFILES_PROGRAM`, `PROFILES_HOST` or
+    `PROFILES_HOST_GROUP`), so adding the method changes no node or edge that describes the system. It may name an
+    archetype (`USES_ARCHETYPE`) and may carry explicit values
     that beat the archetype's, objective by objective. A stamp that says nothing reads as unclassified, High on all three.
 
     Spec: specs/spec-stackarmor-vdr-v0.md (req-stackarmor-vdr-stamp).
@@ -37,6 +38,14 @@ class AssetProfile(BaseModel):
         {
             "nodes": [{"type": "computing_core__program"}],
             "edges": [{"type": "PROFILES_PROGRAM__stackarmor_vdr"}],
+        },
+        {
+            "nodes": [{"type": "computing_core__host"}],
+            "edges": [{"type": "PROFILES_HOST__stackarmor_vdr"}],
+        },
+        {
+            "nodes": [{"type": "computing_core__host_group"}],
+            "edges": [{"type": "PROFILES_HOST_GROUP__stackarmor_vdr"}],
         },
         {
             "nodes": [{"type": "stackarmor_vdr__archetype"}],

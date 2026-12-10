@@ -26,7 +26,7 @@ def row_for(impact: tuple[str, str, str], req: tuple[str, str, str], m: int, **o
     row = {
         "cve": "CVE-2026-1", "vuln_id": "v", "component": "libfoo", "component_type": "package", "owner": "app",
         "owner_kind": "program", "container": "c", "c": impact[0], "i": impact[1], "a": impact[2], "impact_source": "vector",
-        "subsequent": None, "cr": req[0], "ir": req[1], "ar": req[2], "profile_source": "archetype",
+        "subsequent": None, "cr": req[0], "ir": req[1], "ar": req[2], "profile_source": "archetype", "classification": "classified",
         "u": f"{result.u:.6f}", "s": f"{result.s:.6f}", "word": result.word, "m": m, "multi_agency_source": "stamp",
         "pain": result.pain, "lev": True, "irv": True, "column": "lev_irv", "fedramp_class": "d", "deadline_hours": 168,
         "uncapped": True,
@@ -106,10 +106,10 @@ class TestText:
             row["profile_source"] = "container"
             ex["programs"] = [{"name": f"prog{n}", "levels": (M, M, M), "source": "archetype", "m": 1} for n in range(3)]
         if variant == "no_owner":
-            row.update(owner_kind="none", owner=None, container=None, profile_source="unclassified", cr=H, ir=H, ar=H)
+            row.update(owner_kind="none", owner=None, container=None, profile_source="default", classification="unclassified", cr=H, ir=H, ar=H)
             ex["programs"] = []
         if variant == "assumed":
-            row.update(impact_source="assumed", multi_agency_source="assumed", profile_source="unclassified")
+            row.update(impact_source="assumed", multi_agency_source="assumed", profile_source="default", classification="unclassified")
             ex["vuln"] = {**ex["vuln"], "kev": None, "epss": None, "vector": None}
             ex["factors"] = {"likely_exploitable": None, "internet_reachable": None}
         steps = build(row, ex, PARAMS)["steps"]
@@ -142,3 +142,16 @@ class TestText:
         assert "impact" in built["steps"][11]["summary"] and "agency flag" in built["steps"][11]["summary"]
         clean = build(row_for((H, H, H), (M, M, M), 1), extra(), PARAMS)["steps"][11]
         assert "the class" in clean["summary"]  # the class is always an input default
+
+
+class TestHostDecidedProfile:
+    @pytest.mark.spec("req-stackarmor-vdr-finding-5")
+    def test_a_host_profile_over_an_unstamped_program_is_not_assumed(self) -> None:
+        """A row its host decides is `classified`; the unstamped program behind it does not mark the profile assumed
+        (PR# 62 review, Codex)."""
+        row = row_for((H, H, H), (M, M, M), 1, profile_source="host", multi_agency_source="stamp")
+        ex = extra()
+        ex["programs"] = [{"name": "prog", "levels": (H, H, H), "source": "default", "m": None}]
+        built = build(row, ex, PARAMS)
+        marked = {b["key"] for b in built["breakdown"] if b["assumed"]}
+        assert "profile" not in marked and "pain" not in marked

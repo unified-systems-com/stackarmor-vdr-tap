@@ -29,7 +29,7 @@ from tap_grid.gryphon import read_scope
 from tap_grid.models import Entity
 from tap_grid.services import create_edge, create_node, patch_node
 
-from .test_pain_search import FINDING, VULN, C, Estate, _edge, _node, _program
+from .test_pain_search import FINDING, HOST_EDGE, VULN, C, Estate, VmEstate, _edge, _node, _program, one
 from tap_plugin.stackarmor_vdr.tests._report import entries, summary_of
 
 PACKAGE = Path(pain.__file__).parents[1]
@@ -486,3 +486,22 @@ class TestColumnsNotEdges:
         assert retired.count() == 0 and edges_to("stackarmor_vdr__method_policy") == 0
         assert Entity.objects.get(pk=evaluation.entity_id).version == version  # left as it is, only swept
         assert "No changes" in summary_of(collectors.evaluate())
+
+
+class TestHostProfileReachesTheWriter:
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-10")
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-5")
+    def test_a_host_stamp_decides_the_stored_evaluation_as_it_decides_the_search(self, collectors: Any) -> None:
+        """The writer scores an exposure on its host's stamp, as the Search does: the exposure row's `host_id` reaches
+        `score_rows` (PR# 62 review)."""
+        e = VmEstate()
+        host = e.host("host-1.example")
+        e.finding(host)
+        e.stamp(host, HOST_EDGE, cr="low", ir="low", ar="low", multi_agency=0)
+        collectors.expose()
+        collectors.evaluate()
+        evaluation = only()
+        row = one()
+        assert (row["profile_source"], row["classification"]) == ("host", "classified")
+        assert evaluation.owner_kind == "host" and evaluation.pain == row["pain"]
+        assert "unclassified_is_high" not in policies(evaluation)

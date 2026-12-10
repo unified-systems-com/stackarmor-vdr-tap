@@ -1,0 +1,17 @@
+{
+  "slug": "PROFILES_HOST__stackarmor_vdr",
+  "name": "Profiles Host",
+  "description": "A stackArmor asset profile describes one host: what a host requires when no stamped program on it decides the row. The host belongs to computing_core, which this plugin depends on. Ruled 2026-12-10 (stackarmor-vdr-tap#61).",
+  "sources": [
+    "stackarmor_vdr__asset_profile"
+  ],
+  "targets": [
+    "computing_core__host"
+  ],
+  "identity": {
+    "discriminators": []
+  },
+  "default_dimensions": {
+    "fedramp.rule": "vdr"
+  }
+}

@@ -373,6 +373,9 @@ class StackarmorEvalCollector(CollectorBase):
             "owner": x.get("owner"),
             "container_id": x.get("container_id"),
             "container": x.get("container"),
+            # The host the exposure is on, so a host or host-group stamp decides the evaluation as it decides the Search.
+            "host_id": x.get("host_id"),
+            "host": x.get("host"),
             "programs": list(x.get("programs") or []),
         }
 
