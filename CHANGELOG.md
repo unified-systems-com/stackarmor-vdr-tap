@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.9.2](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.1...v0.9.2) (2026-12-10)
+
+
+### Features
+
+* profile a host or host group, program first, then host, group, default (SAV-2) ([c9016ad](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/c9016adafb19e798686f1841b0603453fa5a8550))
+* profile a host or host group, program first, then host, group, default (SAV-2) ([d2377c3](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/d2377c3f83a7e407561ed34f181d9d3db3ffcf0e))
+
+
+### Bug Fixes
+
+* raise floors to fedramp 0.5.3, computing_core 0.13.2, compliance_core 0.9.4 ([09f981b](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/09f981b527b2f62b36a906a259066e0a2395983f))
+* read a program owner's own stamps even when its row's programs drop it ([24b17be](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/24b17be7d0a51bd306cd9c766d4cf694f3210952))
+* the method writer passes the exposure's host to score_rows ([0ed5bdf](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/0ed5bdf489d5d3d05e2235b8f150948fac540cbc))
+* the walk-through marks the profile assumed only when the row is unclassified ([20f6e97](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/20f6e976fdf3a3c25e836c864635b79d62baf577))
+
+
+### Documentation
+
+* cite the host and group agency-flag ruling in stamp-9 ([c0e826e](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/c0e826eb50480f0259d347308449e15e49aa2dbb))
+
 ## [0.9.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.0...v0.9.1) (2026-12-08)
 
 
