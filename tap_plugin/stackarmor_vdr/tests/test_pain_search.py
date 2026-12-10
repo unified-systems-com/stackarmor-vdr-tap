@@ -859,3 +859,30 @@ class TestHostAndGroupProfiles:
         create_edge(host_stamp, estate.image, HOST_EDGE)
         row = one()
         assert (levels(row), row["profile_source"], row["host_id"]) == (("low", "medium", "low"), "host", str(estate.image.pk))
+
+
+class TestDroppedProgramOwner:
+    @pytest.mark.spec("req-stackarmor-vdr-stamp-12")
+    def test_a_program_owner_missing_from_the_rows_programs_still_beats_its_host(self) -> None:
+        """An exposure row whose program owner is not in its `programs` (the reach dropped it) still reads the owner's
+        stamps first: a weaker host stamp never decides a row whose program is stamped (PR# 62 review, Grok)."""
+        estate = Estate()
+        estate.stamp(cr="high", ir="high", ar="high")
+        host_stamp = _node(
+            "stackarmor_vdr__asset_profile",
+            {"source": "test", "stamp_key": "h1", "scheme": "stackarmor", "rationale": "because", "cr": "low", "ir": "low",
+             "ar": "low"},
+        )  # fmt: skip
+        reach = pain.reach_rows({}, db_alias="default")
+        program_rows = [dict(r, programs=[]) for r in reach if r["owner_kind"] == "program"]
+        assert program_rows and all(r.get("host_id") for r in program_rows)
+        for host in {r["host_id"] for r in program_rows}:
+            create_edge(host_stamp, Entity.objects.get(pk=host), "PROFILES_HOST__stackarmor_vdr")
+        p = pain._with_defaults({}, db_alias="default")
+        scored = pain.score_rows(program_rows, p, factors=[pain.NO_FACTORS] * len(program_rows), db_alias="default")
+        for row, _ in scored:
+            assert (levels(row), row["profile_source"], row["classification"]) == (
+                ("high", "high", "high"),
+                "override",
+                "classified",
+            )

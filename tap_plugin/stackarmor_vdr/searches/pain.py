@@ -432,7 +432,11 @@ def score_rows(
     defaults the PAIN used), ``lev_basis`` (what decided LEV, `exposure.likely_exploitable_basis`), ``lev_default`` (the
     default LEV used, if any) and ``irv_backed`` (IRV came from a backed factor and set the EPSS threshold).
     """
-    program_ids = [prog["id"] for row in reach for prog in row["programs"]]
+    # A program owner's stamps are read even when its row's `programs` no longer names it (an exposure the reach dropped):
+    # otherwise its row would fall to the host or group level and a weaker stamp there could decide it.
+    program_ids = [prog["id"] for row in reach for prog in row["programs"]] + [
+        row["owner_id"] for row in reach if row["owner_kind"] == "program" and row.get("owner_id")
+    ]
     cited: dict[str, set[str]] = {}
     stamps_of: dict[str, set[str]] = {}
     resolved = resolve_programs(program_ids, p["scheme"], db_alias=db_alias, cited=cited, stamps_of=stamps_of)
