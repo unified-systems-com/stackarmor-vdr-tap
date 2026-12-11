@@ -590,6 +590,8 @@ def score_rows(
             "scheme": p["scheme"],
             "host_id": r.get("host_id"),
             "host": r.get("host"),
+            # Why a no-owner row has no owner, from the base's reach (req-fedramp-20x-vdr-reach-18); null when owned.
+            "no_owner_reason": r.get("no_owner_reason"),
             "profile_source": profile_source,
             # Separate from where the profile came from: whether it rests on the unclassified default (High on all
             # three). atc2's Q-rs1 ruling under George's V4 text ("the row is unclassified and its source reads default").

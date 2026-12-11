@@ -584,12 +584,12 @@ class TestSurface:
     @pytest.mark.spec("req-stackarmor-vdr-search-8")
     def test_the_manifest_and_ci_record_pin_the_floors(self) -> None:
         manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
-        for slug, floor in (("fedramp_20x_vdr", "0.5.3"), ("computing_core", "0.13.2"), ("compliance_core", "0.9.4")):
+        for slug, floor in (("fedramp_20x_vdr", "0.5.4"), ("computing_core", "0.13.2"), ("compliance_core", "0.9.4")):
             assert f'slug = "{slug}", min_version = "{floor}"' in manifest
         ci = json.loads((PACKAGE / "boot" / "ci.boot.json").read_text(encoding="utf-8"))
         revs = {p["slug"]: p["source"]["rev"] for p in ci["install"]["plugins"]}
         assert (revs["fedramp_20x_vdr"], revs["computing_core"], revs["compliance_core"]) == (
-            "v0.5.3",
+            "v0.5.4",
             "v0.13.2",
             "v0.9.4",
         )
@@ -886,3 +886,24 @@ class TestDroppedProgramOwner:
                 "override",
                 "classified",
             )
+
+
+class TestNoOwnerReason:
+    """SAV-6 (stackarmor-vdr-tap#66): a no-owner row carries the base's reason (req-fedramp-20x-vdr-reach-18)."""
+
+    @pytest.mark.spec("req-stackarmor-vdr-search-22")
+    def test_v1_a_finding_a_scanner_host_record_carries_reads_carrier_not_followed(self) -> None:
+        e = VmEstate()
+        scanner_host = e.host("qualys-host-record")
+        finding = _node(FINDING, {"source": "t", "source_key": "F-3", "name": "F-3", "status": "open"})
+        create_edge(finding, e.vuln, "CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core")
+        create_edge(scanner_host, finding, "CARRIES_COMPLIANCE_FINDING__compliance_core")
+        rows = [r for r in run() if r["finding_id"] == str(finding.pk)]
+        assert [(r["owner_kind"], r["no_owner_reason"]) for r in rows] == [("none", "carrier_not_followed")]
+
+    @pytest.mark.spec("req-stackarmor-vdr-search-22")
+    def test_v2_an_owned_row_on_a_host_with_no_profile_has_no_reason_and_reads_default(self) -> None:
+        e = VmEstate()
+        e.finding(e.host("host-1.example"))
+        row = one()
+        assert (row["owner_kind"], row["no_owner_reason"], row["profile_source"]) == ("host", None, "default")
