@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.6](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.5...v0.9.6) (2026-12-11)
+
+
+### Features
+
+* rows and the walk-through show vendor VEX statements; PAIN unchanged ([42a6d00](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/42a6d00011b4cff25101e993f7bff1aa9476528a))
+* rows and the walk-through show vendor VEX statements; PAIN unchanged ([bdec760](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/bdec760a9624db3c004818b5d4b0019cd0139e42))
+
 ## [0.9.5](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.4...v0.9.5) (2026-12-11)
 
 
