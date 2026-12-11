@@ -28,6 +28,22 @@ SOURCE_TEXT = {
 ASSUMED_SOURCES = ("empty-stamp", "default")
 
 
+#: The base's no-owner reasons (req-fedramp-20x-vdr-reach-18), in words. An open vocabulary: an unknown value is shown as is.
+NO_OWNER_TEXT = {
+    "found_on_not_a_host": "the scanner found it on something that is not a host",
+    "no_host_record": "no host on the grid has this component",
+    "carrier_not_followed": "the scanner carried it on its own host record, usually a host with no software inventory",
+    "no_carrier": "nothing on the grid carries the finding",
+}
+
+
+def _why_no_owner(reason: str | None) -> str:
+    """One sentence saying why a row has no owner, or nothing when the base gave no reason."""
+    if not reason:
+        return ""
+    return f" Why: {NO_OWNER_TEXT.get(reason, f'the reach reports {reason}')}."
+
+
 def _lv(level: str) -> str:
     return LEVEL.get(level, str(level))
 
@@ -142,6 +158,7 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
         (f"No single program owns the component here, so the owner is the container {row['owner']}, standing for {len(programs)} programs."
          if container_owner else
          ("The grid ties the component to no program and no container, so there is no owner and no stamp to read."
+          + _why_no_owner(row.get("no_owner_reason"))
           if no_owner and not programs else
           f"The grid no longer ties the component to an owner, so the requirements are taken from the {len(programs)} programs its exposure names.")
          if no_owner else f"{row['owner']} is a program that runs the component, so its profile decides the requirements."),

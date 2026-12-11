@@ -155,3 +155,21 @@ class TestHostDecidedProfile:
         built = build(row, ex, PARAMS)
         marked = {b["key"] for b in built["breakdown"] if b["assumed"]}
         assert "profile" not in marked and "pain" not in marked
+
+
+class TestNoOwnerReason:
+    @pytest.mark.spec("req-stackarmor-vdr-finding-15")
+    @pytest.mark.parametrize("reason,expected", [
+        ("carrier_not_followed", "no software inventory"),
+        ("no_host_record", "no host on the grid has this component"),
+        ("something_new", "the reach reports something_new"),
+    ])  # fmt: skip
+    def test_the_owner_step_says_why_there_is_no_owner(self, reason: str, expected: str) -> None:
+        row = row_for((H, H, H), (H, H, H), 1)
+        row.update(owner_kind="none", owner=None, container=None, profile_source="default", classification="unclassified",
+                   no_owner_reason=reason)  # fmt: skip
+        ex = extra()
+        ex["programs"] = []
+        steps = {s["title"]: s for s in build(row, ex, PARAMS)["steps"]}
+        assert expected in steps["The Owner"]["summary"]
+        assert sentences(steps["The Owner"]["summary"]) <= 2 and words(steps["The Owner"]["summary"]) <= 45
