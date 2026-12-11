@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.4](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.3...v0.9.4) (2026-12-11)
+
+
+### Features
+
+* a no-owner stackarmor row says why it has no owner ([f79e0d1](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/f79e0d11cea650e550dfd9bf90d252e0e704075a))
+* a no-owner stackarmor row says why it has no owner (SAV-6) ([842107f](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/842107f01b39ec64007c4865eca7f240a7fd046a))
+
+
+### Bug Fixes
+
+* raise the fedramp_20x_vdr floor to 0.5.4, the first release with no_owner_reason ([006ba51](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/006ba518d04a8f81726508361a3096b599663332))
+
 ## [0.9.3](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.2...v0.9.3) (2026-12-11)
 
 
