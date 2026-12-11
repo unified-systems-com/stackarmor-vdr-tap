@@ -589,8 +589,8 @@ class TestSurface:
         ci = json.loads((PACKAGE / "boot" / "ci.boot.json").read_text(encoding="utf-8"))
         revs = {p["slug"]: p["source"]["rev"] for p in ci["install"]["plugins"]}
         assert (revs["fedramp_20x_vdr"], revs["computing_core"], revs["compliance_core"]) == (
-            "v0.5.4",
-            "v0.13.2",
+            "v0.5.7",
+            "v0.14.1",
             "v0.9.4",
         )
 
