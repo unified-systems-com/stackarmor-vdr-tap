@@ -58,6 +58,7 @@ from tap_grid.gryphon import read_scope
 
 from ...models.method_policy import MethodPolicy
 from ...policy import PolicyError, validate_policy
+from ...rulings import person_evidence
 from ...searches import pain
 
 if TYPE_CHECKING:
@@ -72,8 +73,6 @@ COLLECTOR_KEY = "stackarmor_eval"
 
 EVALUATION_TYPE = "fedramp_20x_vdr__vdr_evaluation"
 EVALUATES_EDGE = "EVALUATES_EXPOSURE__fedramp_20x_vdr"
-FACTOR_EVIDENCE_EDGE = "CITES_FACTOR_EVIDENCE__fedramp_20x_vdr"
-FINDING_EVIDENCE_EDGE = "CITES_COMPLIANCE_EVIDENCE__compliance_core"
 BATCH_SOURCE = "plugins.stackarmor_vdr.collectors.stackarmor_eval"
 NODE_DIMENSIONS = {"fedramp.rule": "vdr", "vdr.scheme": SCHEME}
 CITE_DIMENSIONS = {"fedramp.rule": "vdr"}
@@ -386,39 +385,13 @@ class StackarmorEvalCollector(CollectorBase):
         The evaluation itself is not cited: it is a judgement, the evidence is the input, and the base's evaluation
         accepts no inbound edge.
         """
-        if not exposures:
-            return {}
-        scope = read_scope.DEFAULT_SCOPE
-        edges = read_scope.edge_relation(scope, db_alias=self.db_alias)
         finding_of = {x["exposure_id"]: x.get("finding_id") for x in exposures}
-        pairs = list(
-            edges.filter(edge_type=EVALUATES_EDGE, to_entity_id__in=sorted(finding_of)).values_list(
-                "from_entity_id", "to_entity_id"
-            )
-        )
-        of_scheme = {
-            str(e)
-            for e in read_scope.node_relation(scope, VdrEvaluation, db_alias=self.db_alias)
-            .filter(entity_id__in=sorted({str(f) for f, _ in pairs}), scheme=scheme)
-            .values_list("entity_id", flat=True)
-        }
-        exposure_of = {str(e): str(x) for e, x in pairs if str(e) in of_scheme}
-        if not exposure_of:
-            return {}
-        cited_by: dict[str, set[str]] = defaultdict(set)
-        findings = sorted({f for f in finding_of.values() if f})
-        for finding, proof in edges.filter(edge_type=FINDING_EVIDENCE_EDGE, from_entity_id__in=findings).values_list(
-            "from_entity_id", "to_entity_id"
-        ):
-            cited_by[str(finding)].add(str(proof))
         out: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
-        for evaluation, proof, properties in edges.filter(
-            edge_type=FACTOR_EVIDENCE_EDGE, from_entity_id__in=sorted(exposure_of)
-        ).values_list("from_entity_id", "to_entity_id", "properties"):
-            exposure = exposure_of[str(evaluation)]
-            factor = (properties or {}).get("factor")
-            if factor and str(proof) in cited_by.get(str(finding_of.get(exposure)), set()):
-                out[exposure][str(factor)].add(str(proof))
+        # The same read as the Search's row uses to name its LEV evidence (`rulings.person_evidence`).
+        for exposure, by_evaluation in person_evidence(finding_of, scheme, db_alias=self.db_alias).items():
+            for factors in by_evaluation.values():
+                for factor, proofs in factors.items():
+                    out[exposure][factor].update(proofs)
         return out
 
     def _opened_at(self, exposure_ids: list[str]) -> dict[str, datetime.datetime | None]:

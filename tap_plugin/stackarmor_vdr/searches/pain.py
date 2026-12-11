@@ -34,6 +34,7 @@ from tap_grid.grift.subgraph import serialize_edge_full, serialize_edge_lite, se
 from tap_grid.gryphon import read_scope
 from tap_grid.models import Search
 
+from .. import rulings
 from ..exposure import likely_exploitable_basis
 from ..impact import parse_impact
 from ..models.archetype import Archetype
@@ -394,6 +395,8 @@ def pain_rows(p: dict[str, Any], *, db_alias: str) -> list[dict[str, Any]]:
 
     The backed factors (the evidence override of LEV, and IRV) are read per exposure from the evaluations of
     ``evaluation_scheme``; each row carries its ``exposure_id``, null while the exposure collector has not kept it.
+    Then what was decided about the finding reaches the row (`rulings`): the exception that covers it, and the
+    evaluation and evidence behind an evidence-backed LEV.
     """
     reach = reach_rows({"entity_id": p["entity_id"]} if p.get("entity_id") else {}, db_alias=db_alias)
     exposure_of = exposure_ids_of(reach, entity_id=p.get("entity_id"), db_alias=db_alias)
@@ -401,9 +404,26 @@ def pain_rows(p: dict[str, Any], *, db_alias: str) -> list[dict[str, Any]]:
     backed = backed_factors(sorted({x for x in exposure_ids if x}), scheme=p["evaluation_scheme"], db_alias=db_alias)
     factors = [backed.get(x, NO_FACTORS) if x else NO_FACTORS for x in exposure_ids]
     scored = score_rows(reach, p, factors=factors, db_alias=db_alias)
+    covering = rulings.covering_exceptions(
+        {r["finding_id"] for r in reach}, entity_id=p.get("entity_id"), db_alias=db_alias
+    )
+    evidenced = rulings.lev_evidence(
+        {
+            x: (row["finding_id"], row["lev"])
+            for (row, provenance), x in zip(scored, exposure_ids, strict=True)
+            if x and provenance["lev_basis"] == "evidence"
+        },
+        p["evaluation_scheme"],
+        db_alias=db_alias,
+    )
     out: list[dict[str, Any]] = []
-    for (row, _), exposure_id in zip(scored, exposure_ids, strict=True):
+    for (row, provenance), exposure_id, backed_row in zip(scored, exposure_ids, factors, strict=True):
         row["exposure_id"] = exposure_id
+        row["lev_basis"] = provenance["lev_basis"]
+        row.update(dict.fromkeys(rulings.LEV_EVIDENCE_FIELDS))
+        if provenance["lev_basis"] == "evidence" and exposure_id in evidenced:
+            row.update(evidenced[exposure_id])
+        rulings.apply_ruling(row, covering.get(str(row["finding_id"])), backed_row["pain"])
         out.append(row)
     return out
 
@@ -634,10 +654,11 @@ SUMMARY_INPUT_SCHEMA: dict[str, Any] = {
 def stackarmor_summary(search: Search, inputs: dict[str, Any], *, db_alias: str, layer: str = "full") -> dict[str, Any]:
     """Counts of the `stackarmor-pain` rows, for charts and cards (`req-stackarmor-vdr-summary`).
 
-    `by_pain`: one row for each N-level N1 to N5 (`pain`, `rows`, `percent`). `assumptions`: one row of counts
-    (`rows`, `unclassified` (rows whose `classification` is `unclassified`), `empty_stamp`, `container_owned`, `host`,
-    `group`, `default`, `archetype`, `override`, `assumed_impact`, `assumed_agency`,
-    `stamped_agency`), so a reader sees how much of the result is the conservative result.
+    `by_pain`: one row for each N-level N1 to N5 (`pain`, `rows`, `percent`), counting the open-work rows only.
+    `assumptions`: one row of counts (`rows`, `unclassified` (rows whose `classification` is `unclassified`),
+    `empty_stamp`, `container_owned`, `host`, `group`, `default`, `archetype`, `override`, `assumed_impact`,
+    `assumed_agency`, `stamped_agency`, `settled` (rows a ruling settled)), so a reader sees how much of the result is
+    the conservative result.
     """
     props = SUMMARY_INPUT_SCHEMA["properties"]
     unknown = sorted(set(inputs) - set(props))
@@ -649,12 +670,14 @@ def stackarmor_summary(search: Search, inputs: dict[str, Any], *, db_alias: str,
     p = _with_defaults({k: v for k, v in inputs.items() if k != "view"}, db_alias=db_alias)
     rows = pain_rows(p, db_alias=db_alias)
     if view == "by_pain":
-        counts = Counter(r["pain"] for r in rows)
+        # Open work only: a row a ruling settled (`open_work` false) is not ranked (`req-stackarmor-vdr-summary-5`).
+        open_rows = [r for r in rows if r["open_work"]]
+        counts = Counter(r["pain"] for r in open_rows)
         out = [
             {
                 "pain": level,
                 "rows": counts.get(level, 0),
-                "percent": round(100 * counts.get(level, 0) / len(rows), 1) if rows else None,
+                "percent": round(100 * counts.get(level, 0) / len(open_rows), 1) if open_rows else None,
             }
             for level in ("N1", "N2", "N3", "N4", "N5")
         ]
@@ -674,6 +697,7 @@ def stackarmor_summary(search: Search, inputs: dict[str, Any], *, db_alias: str,
                 "assumed_impact": sum(1 for r in rows if r["impact_source"] == "assumed"),
                 "assumed_agency": sum(1 for r in rows if r["multi_agency_source"] == "assumed"),
                 "stamped_agency": sum(1 for r in rows if r["multi_agency_source"] == "stamp"),
+                "settled": sum(1 for r in rows if not r["open_work"]),
             }
         ]
     info, warnings = parameters_info(p)
