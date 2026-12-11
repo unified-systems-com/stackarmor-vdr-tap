@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.3](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.2...v0.9.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* rulings and LEV evidence reach the stackarmor-pain row (SAV-5) ([6128b0b](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/6128b0b258a8e4a01900ddb405db09b13f24b033))
+* rulings and LEV evidence reach the stackarmor-pain row (SAV-5) ([60df4ba](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/60df4baa3a6dd5aca2cafa617f8178626628ba72))
+
 ## [0.9.2](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.1...v0.9.2) (2026-12-10)
 
 
