@@ -584,12 +584,12 @@ class TestSurface:
     @pytest.mark.spec("req-stackarmor-vdr-search-8")
     def test_the_manifest_and_ci_record_pin_the_floors(self) -> None:
         manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
-        for slug, floor in (("fedramp_20x_vdr", "0.5.3"), ("computing_core", "0.13.2"), ("compliance_core", "0.9.4")):
+        for slug, floor in (("fedramp_20x_vdr", "0.5.4"), ("computing_core", "0.13.2"), ("compliance_core", "0.9.4")):
             assert f'slug = "{slug}", min_version = "{floor}"' in manifest
         ci = json.loads((PACKAGE / "boot" / "ci.boot.json").read_text(encoding="utf-8"))
         revs = {p["slug"]: p["source"]["rev"] for p in ci["install"]["plugins"]}
         assert (revs["fedramp_20x_vdr"], revs["computing_core"], revs["compliance_core"]) == (
-            "v0.5.3",
+            "v0.5.4",
             "v0.13.2",
             "v0.9.4",
         )
