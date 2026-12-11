@@ -376,6 +376,7 @@ class StackarmorEvalCollector(CollectorBase):
             "host_id": x.get("host_id"),
             "host": x.get("host"),
             "no_owner_reason": x.get("no_owner_reason"),
+            "vex": list(x.get("vex") or []),
             "programs": list(x.get("programs") or []),
         }
 

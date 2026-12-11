@@ -173,3 +173,18 @@ class TestNoOwnerReason:
         steps = {s["title"]: s for s in build(row, ex, PARAMS)["steps"]}
         assert expected in steps["The Owner"]["summary"]
         assert sentences(steps["The Owner"]["summary"]) <= 2 and words(steps["The Owner"]["summary"]) <= 45
+
+
+class TestVendorVex:
+    @pytest.mark.spec("req-stackarmor-vdr-finding-16")
+    def test_the_finding_step_cites_the_vendor_and_scores_nothing_from_it(self) -> None:
+        row = row_for((H, H, H), (M, M, M), 1)
+        plain = build(row, extra(), PARAMS)
+        row["vex"] = [{"author": "Amazon Linux", "status": "not_affected", "justification": "vulnerable_code_not_present"},
+                      {"author": "Amazon Linux", "status": "fixed", "justification": None}]  # fmt: skip
+        cited = build(row, extra(), PARAMS)
+        first = cited["steps"][0]
+        assert "Amazon Linux says not_affected (vulnerable_code_not_present); Amazon Linux says fixed" in first["detail"]
+        assert first["summary"] == plain["steps"][0]["summary"]
+        assert [i["label"] for i in first["inputs"]][-2:] == ["Vendor statement (Amazon Linux)"] * 2
+        assert cited["breakdown"] == plain["breakdown"] and cited["steps"][1:] == plain["steps"][1:]

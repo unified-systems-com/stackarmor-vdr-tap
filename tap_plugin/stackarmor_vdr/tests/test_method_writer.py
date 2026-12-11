@@ -505,3 +505,57 @@ class TestHostProfileReachesTheWriter:
         assert (row["profile_source"], row["classification"]) == ("host", "classified")
         assert evaluation.owner_kind == "host" and evaluation.pain == row["pain"]
         assert "unclassified_is_high" not in policies(evaluation)
+
+
+class TestVendorVex:
+    """stackarmor-vdr-tap#73 (Q39a, Q39f): a vendor's VEX statement is shown and cited, and changes no PAIN."""
+
+    @pytest.mark.spec("req-stackarmor-vdr-search-23")
+    @pytest.mark.spec("req-stackarmor-vdr-finding-16")
+    def test_an_amazon_not_affected_statement_is_cited_in_the_walkthrough_and_the_report_with_pain_unchanged(
+        self, collectors: Any
+    ) -> None:
+        from datetime import UTC, datetime
+
+        from tap_plugin.fedramp_20x_vdr.report.grid import exposure_facts
+        from tap_plugin.fedramp_20x_vdr.report.records import Timeframes, detail, disposition
+        from tap_plugin.stackarmor_vdr.searches import finding as finding_search
+
+        e = VmEstate()
+        host = e.host("al2023-host.example")
+        os_node = _node(C + "operating_system", {"os_id": "amzn", "version_id": "2023", "build_id": "b1"})
+        create_edge(host, os_node, "RUNS_OPERATING_SYSTEM__computing_core")
+        e.finding(host)
+        collectors.expose()
+        collectors.evaluate()
+        before_row, before_pain = one(), only().pain
+        assert before_row["vex"] == []
+
+        stream = _node(C + "package_stream", {"ecosystem": "rpm", "distro": "amzn2023", "repository": "core", "name": "openssl-libs"})
+        statement = _node("compliance_core__compliance_vex_statement", {
+            "source": "vuln_mosaic", "source_key": "alas-x", "name": "alas-x", "state": "current", "status": "not_affected",
+            "justification": "vulnerable_code_not_present", "author": "Amazon Linux"})  # fmt: skip
+        create_edge(statement, stream, "SCOPED_TO_COMPLIANCE_VEX_PRODUCT__compliance_core", {"role": "product", "locator": "rpm:amzn2023/core/openssl-libs"})
+        create_edge(statement, e.vuln, "ASSESSES_COMPLIANCE_VULNERABILITY__compliance_core")
+        collectors.evaluate()
+
+        row = one()
+        assert [v["statement_id"] for v in row["vex"]] == [str(statement.pk)]
+        assert {k: v for k, v in row.items() if k != "vex"} == {k: v for k, v in before_row.items() if k != "vex"}
+        assert only().pain == before_pain == row["pain"]
+
+        keys = {"finding_id": row["finding_id"], "component_id": row["component_id"], "owner_id": row["owner_id"]}
+        out = finding_search.stackarmor_finding(None, keys, db_alias="default")  # type: ignore[arg-type]
+        first = next(r for r in out["rows"] if r.get("kind") == "step" and r["title"] == "The Finding")
+        assert "Amazon Linux says not_affected (vulnerable_code_not_present)" in first["detail"]
+        assert {"label": "Vendor statement (Amazon Linux)", "value": "not_affected, vulnerable_code_not_present", "assumed": False} in first["inputs"]
+        pain_step = next(r for r in out["rows"] if r.get("kind") == "step" and r["title"] == "The PAIN Level")
+        assert pain_step["results"][0]["value"] == before_pain
+
+        now = datetime.now(UTC)
+        (facts,) = exposure_facts("stackarmor", now, db_alias="default")
+        assert facts.pain == before_pain and [v["statement_id"] for v in facts.vex] == [str(statement.pk)]
+        tf = Timeframes(fedramp_class="b", evaluation_hours=168, acceptance_hours=4608, deadline_hours=lambda *_: None)
+        record = detail(facts, disposition(facts, now, tf), now, tf, "stackarmor")
+        assert "vendor statement: Amazon Linux says not_affected, vulnerable_code_not_present" in record["supplementaryRiskInformation"]
+        assert record["currentRating"] == int(before_pain[1:])
