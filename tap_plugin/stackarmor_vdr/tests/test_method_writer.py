@@ -169,6 +169,27 @@ class TestOnePerOpenExposure:
         collectors.evaluate()
         assert evaluations() == []
 
+    @pytest.mark.spec("req-stackarmor-vdr-search-1")
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-1")
+    def test_a_withdrawn_finding_yields_no_row_and_its_evaluation_is_left_alone(self, collectors: Any) -> None:
+        """Q52: a finding compliance_core marks `withdrawn` (the scanner stopped observing it) is not open work here.
+
+        It leaves the rows and the open exposures, and its evaluation is neither rewritten nor read as remediated:
+        nothing in this plugin turns not-open into a disposition; the base's report decides that.
+        """
+        estate = Estate()
+        collectors.expose()
+        collectors.evaluate()
+        evaluation = only()
+        version = Entity.objects.get(pk=evaluation.entity_id).version
+        assert pain.stackarmor_pain(None, {}, db_alias="default")["rows"]  # type: ignore[arg-type]
+        assert patch_node(estate.finding.pk, {"status": "withdrawn"}).success
+        assert pain.stackarmor_pain(None, {}, db_alias="default")["rows"] == []  # type: ignore[arg-type]
+        collectors.expose()
+        assert not exposure_ids()
+        collectors.evaluate()
+        assert Entity.objects.get(pk=evaluation.entity_id).version == version
+
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-2")
     def test_the_result_is_the_searchs_row(self, collectors: Any) -> None:
         estate = Estate(kev=False, epss=0.3)
