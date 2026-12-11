@@ -736,11 +736,11 @@ class VmEstate:
         return host
 
     def group(self, name: str) -> Entity:
-        from tap_plugin.computing_core.key_dimensions import AWS_TAG, aws_tag_group_stable_id
-
+        # Literal values, so the test does not depend on which plugin names this group type (computing_core
+        # 0.14.0 names none). A tag group's id is `<Key>=<Value>`; the key `app` needs no encoding.
         return _node(
-            C + "host_group", {"stable_id": aws_tag_group_stable_id("app", name), "name": name},
-            dimensions={"tap.computing.host_group_type": AWS_TAG},
+            C + "host_group", {"stable_id": f"app={name}", "name": name},
+            dimensions={"tap.computing.host_group_type": "aws-tag"},
         )  # fmt: skip
 
     def finding(self, host: Entity, key: str = "F-1") -> Entity:
