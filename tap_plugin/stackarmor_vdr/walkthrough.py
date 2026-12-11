@@ -111,7 +111,9 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
     agency_assumed = row["multi_agency_source"] == "assumed"
     lev_assumed = vuln["kev"] is None or vuln["epss"] is None
     irv_assumed = factors["internet_reachable"] is None
-    hours = _hours_text(row["deadline_hours"], row["pain"])
+    # A row a ruling settled has no remediation deadline (`req-stackarmor-vdr-search-18`); say why, not "no timeframe".
+    settled = row.get("open_work") is False
+    hours = f"none (ruled {row['ruling']})" if settled else _hours_text(row["deadline_hours"], row["pain"])
     cve = row.get("cve") or row["vuln_id"]
     yes = "yes" if row["lev"] else "no"
     reach = "internet-reachable" if row["irv"] else "not internet-reachable"
@@ -215,7 +217,9 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
     )  # fmt: skip
     step(
         "The Deadline",
-        (f"Class {row['fedramp_class'].upper()}, {row['pain']} and the {row['column']} column give {hours} in the remediation table."
+        (f"A covering exception ({row['exception_kind']}) rules this finding {row['ruling']}, so no remediation deadline applies."
+         if settled else
+         f"Class {row['fedramp_class'].upper()}, {row['pain']} and the {row['column']} column give {hours} in the remediation table."
          if row["deadline_hours"] is not None else f"{row['pain']} carries no FedRAMP remediation timeframe."),
         "The VDR-TFR-PVR matrix gives the hours a class has to remediate at a PAIN level in an exposure column. The figure is the table's allowance, not a due date or a verdict on whether an SLA was met: the clock anchor and any separate KEV obligation are outside this row.",
         [_item("Class", row["fedramp_class"].upper(), True), _item("PAIN", row["pain"]), _item("Column", row["column"])],
