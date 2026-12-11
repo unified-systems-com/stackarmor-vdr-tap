@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.5](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.4...v0.9.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* accept computing_core 0.14 and boot CI on v0.14.1 with fedramp_20x_vdr v0.5.7 ([baac6bf](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/baac6bf524bb7bc8af90a87a605d5cd78c72ef0b))
+* accept computing_core 0.14 and boot CI on v0.14.1 with fedramp_20x_vdr v0.5.7 ([26b5642](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/26b5642b694018cd0a5362cf2ffccbdc609647e7))
+
 ## [0.9.4](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.3...v0.9.4) (2026-12-11)
 
 
