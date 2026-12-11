@@ -44,6 +44,15 @@ def _why_no_owner(reason: str | None) -> str:
     return f" Why: {NO_OWNER_TEXT.get(reason, f'the reach reports {reason}')}."
 
 
+def _vendor(statement: dict[str, Any]) -> str:
+    """One vendor VEX statement in words: who says what, and why when the vendor gave a reason."""
+    who = statement.get("author") or statement.get("source") or "a vendor"
+    text = f"{who} says {statement.get('status')}"
+    if statement.get("justification"):
+        text += f" ({statement['justification']})"
+    return text
+
+
 def _lv(level: str) -> str:
     return LEVEL.get(level, str(level))
 
@@ -145,12 +154,15 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
              "inputs": inputs, "results": results}
         )  # fmt: skip
 
+    vex = list(row.get("vex") or [])
     step(
         "The Finding",
         f"{cve} is a flaw in {row['component']} ({row.get('component_type') or 'component'}). This page follows that one flaw on that one component" + (", which the grid ties to no owner." if no_owner else f" under {row['owner']}."),
-        "A finding is one vulnerability observed on one component. The same flaw on another component, or the same component under another owner, is a different row with its own answer, so the unit of measurement here is the vulnerability, the component and the owner together. Nothing on this page is stored: the Search computes it when the page loads.",
+        "A finding is one vulnerability observed on one component. The same flaw on another component, or the same component under another owner, is a different row with its own answer, so the unit of measurement here is the vulnerability, the component and the owner together. Nothing on this page is stored: the Search computes it when the page loads."
+        + (f" Vendor statements on this package: {'; '.join(_vendor(v) for v in vex)}. A vendor's VEX statement is a claim about its package, not a decision: it is cited here and changes no factor, requirement or level below. Only an approved not-affected exception that cites it changes the outcome." if vex else ""),
         [_item("Vulnerability", cve), _item("Title", vuln.get("title")), _item("Component", row["component"]),
-         _item("Component type", row.get("component_type"))],
+         _item("Component type", row.get("component_type"))]
+        + [_item(f"Vendor statement ({v.get('author') or v.get('source') or 'vendor'})", str(v.get("status")) + (f", {v['justification']}" if v.get("justification") else "")) for v in vex],
         [_item("Finding on component", f"{cve} on {row['component']}")],
     )  # fmt: skip
     step(

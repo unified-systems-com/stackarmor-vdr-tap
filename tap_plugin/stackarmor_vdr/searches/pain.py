@@ -592,6 +592,9 @@ def score_rows(
             "host": r.get("host"),
             # Why a no-owner row has no owner, from the base's reach (req-fedramp-20x-vdr-reach-18); null when owned.
             "no_owner_reason": r.get("no_owner_reason"),
+            # The vendor VEX statements on the row's package stream, from the base's reach (req-fedramp-20x-vdr-vex):
+            # shown, never scored. A statement changes no factor here (George, atc2 Q39f option a).
+            "vex": list(r.get("vex") or []),
             "profile_source": profile_source,
             # Separate from where the profile came from: whether it rests on the unclassified default (High on all
             # three). atc2's Q-rs1 ruling under George's V4 text ("the row is unclassified and its source reads default").
