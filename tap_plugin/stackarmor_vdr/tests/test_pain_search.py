@@ -591,7 +591,7 @@ class TestSurface:
         assert (revs["fedramp_20x_vdr"], revs["computing_core"], revs["compliance_core"]) == (
             "v0.5.8",
             "v0.14.2",
-            "v0.9.4",
+            "v0.9.6",  # the CI stack runs the withdrawn guard (test_method_writer), which writes v0.9.6's status
         )
 
 
