@@ -1,5 +1,5 @@
 manifest_version = "0"
-plugin_version = "0.9.6" # x-release-please-version
+plugin_version = "0.9.7" # x-release-please-version
 requires_tap = ">=0.7.1"  # fleet floor (tap#1760); first floored at 0.6.4 for the core run report (Q108/Q113): emit/run(ctx) and ctx.report
 slug = "stackarmor_vdr"
 name = "StackArmor VDR"
@@ -44,4 +44,4 @@ stackarmor-finding = "tap_plugin.stackarmor_vdr.searches.finding.stackarmor_find
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "098ff9272a324988b38c6af97237b3f4881c804436f9a44e8ec9d1e961eb5caa"
+sha256 = "1119be657c59c9bd4c221df02f03fcc138b41b9b297d1d8ebb5e8fe01b184dbd"
