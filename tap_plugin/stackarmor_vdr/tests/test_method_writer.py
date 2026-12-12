@@ -190,6 +190,23 @@ class TestOnePerOpenExposure:
         collectors.evaluate()
         assert Entity.objects.get(pk=evaluation.entity_id).version == version
 
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-3")
+    def test_a_stale_internet_reachable_is_cleared_and_the_writer_then_converges(self, collectors: Any) -> None:
+        """coalfire-method's repair gap: the method computes no reachability, so it sends null rather than omitting it.
+
+        Omitted, a value another writer left stayed on the evaluation, the base read it as backed, and every run
+        re-sent the evaluation without ever clearing it.
+        """
+        Estate()
+        collectors.expose()
+        collectors.evaluate()
+        evaluation = only()
+        # Another writer's value, left directly on the row (a service patch would also re-validate other columns).
+        vdr.VdrEvaluation.objects.filter(pk=evaluation.pk).update(internet_reachable=True)
+        collectors.evaluate()
+        assert vdr.VdrEvaluation.objects.get(pk=evaluation.pk).internet_reachable is None
+        assert "No changes" in summary_of(collectors.evaluate())
+
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-2")
     def test_the_result_is_the_searchs_row(self, collectors: Any) -> None:
         estate = Estate(kev=False, epss=0.3)

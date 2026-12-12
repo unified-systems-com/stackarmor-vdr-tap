@@ -20,7 +20,8 @@ columns, not edges to the same few nodes from every evaluation (George, Q162). T
 evaluation once and deletes its old ``CITES_METHOD_INPUT`` edges (one per factor, and to the policy records and the
 configuration).
 
-``internet_reachable`` is left null: the method reads reachability, it does not compute it.
+``internet_reachable`` is sent as null: the method reads reachability, it does not compute it, and sending it clears a value
+another writer left (an omitted field would keep it).
 
 It is the sole writer of its scheme, so it re-sends an evaluation whenever the result changes (a value, the rationale,
 the cited inputs, a missing edge, or an evaluation made before the exposure last opened, which backs nothing), removes a
@@ -251,6 +252,9 @@ class StackarmorEvalCollector(CollectorBase):
             defaults = self._defaults(provenance, policies)
             fields = {
                 "likely_exploitable": row["lev"],
+                # Sent, as null: the method does not compute reachability, and a value another writer left must not
+                # stay behind this evaluation for the base to read (an omitted field keeps its stored value).
+                "internet_reachable": None,
                 "pain": row["pain"],
                 "evaluator": EVALUATOR,
                 "rationale": rationale(row, provenance, p, configuration),
@@ -511,7 +515,7 @@ class StackarmorEvalCollector(CollectorBase):
                 return False
         if held_retired.get(str(current.entity_id)):
             return False  # written before v0.8.0: rewritten once in the new shape, and its old edges deleted
-        if current.internet_reachable is not None or current.evaluated_at is None:
+        if current.evaluated_at is None:
             return False
         opened_at = opened.get(x["exposure_id"])
         if opened_at is not None and current.evaluated_at < opened_at:
@@ -599,7 +603,6 @@ class StackarmorEvalCollector(CollectorBase):
             nodes.append(
                 {
                     "entity": {"ref": ref, "entity_type": EVALUATION_TYPE, "name": name, "dimensions": dict(NODE_DIMENSIONS)},
-                    # internet_reachable is left out, so it stays null: the method does not compute reachability.
                     "node": {**evaluation_key(x, SCHEME), **item["fields"], "evaluated_at": evaluated_at},
                 }
             )
