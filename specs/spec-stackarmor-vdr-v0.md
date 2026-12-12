@@ -323,7 +323,7 @@ Each run reads the open exposures (`open_exposure_rows`) and scores each exactly
 | --- | --- |
 | `pain` | The N-level. |
 | `likely_exploitable` | LEV (`req-stackarmor-vdr-exposure`). |
-| `internet_reachable` | Not written (null): the method reads reachability and does not compute it. |
+| `internet_reachable` | Sent as null on every write: the method reads reachability and does not compute it. Sending it, rather than leaving it out, clears a value another writer left, which an omitted field would keep. |
 | `evaluator` | `stackarmor_vdr`, the registered evaluator. |
 | `evaluated_at` | The run's time. |
 | `rationale` | One short paragraph: the impact and its source, the requirements and their source, U, S, the word, `m` and its source, what decided LEV, that the result is uncapped, and the run configuration's id, revision (history id) and version with every parameter value used (`req-stackarmor-vdr-config-3`). |
@@ -347,7 +347,7 @@ It is the sole writer of scheme `stackarmor`. It compares each result with the e
 | --- | --- | :---: | --- | --- |
 | req-stackarmor-vdr-method-writer-1 | One Per Open Exposure | Implemented | After a run every open exposure has exactly one evaluation of scheme `stackarmor` with `EVALUATES_EXPOSURE`, `evaluator` `stackarmor_vdr` and `evaluated_at` set; one finding in two containers is two exposures and two evaluations; a closed exposure gets none. | `req-fedramp-20x-vdr-method-1`. |
 | req-stackarmor-vdr-method-writer-2 | The Same Result As The Search | Implemented | The `pain` and `likely_exploitable` written for an exposure equal the `pain` and `lev` of the `stackarmor-pain` row of the same reach row under the default inputs. | One computation (`score_rows`). |
-| req-stackarmor-vdr-method-writer-3 | Reachability Is Not Written | Implemented | `internet_reachable` stays null on every evaluation it writes. | The method does not compute IRV. |
+| req-stackarmor-vdr-method-writer-3 | Reachability Is Not Written | Implemented | `internet_reachable` stays null on every evaluation it writes: a non-null value another writer left is cleared on the next run, after which the writer reports no changes. | The method does not compute IRV. Found by coalfire-method, which had the same gap. |
 | req-stackarmor-vdr-method-writer-4 | Every Value Cites Its Inputs | Implemented | `pain` cites the stamps and archetypes read and the vulnerability; `likely_exploitable` cites the input its basis names; each input is one `CITES_INPUT` edge listing the factors it backs; both read as backed through `backed_factors(scheme="stackarmor")`. | `req-fedramp-20x-vdr-method-3`. One edge per input since v0.8.0 (Q162c). |
 | req-stackarmor-vdr-method-writer-5 | Defaults Are Named, Not Cited | Implemented | A value resting on a documented default (no stamp, a container or unowned exposure, a missing vector, an unstated agency flag, an unobserved KEV or EPSS) names that default in `method_defaults` for its factor, `ready()` declares the four names, no edge reaches a `method_policy` record, and a value resting only on defaults still reads as backed. | `req-fedramp-20x-vdr-method-6`. Was an edge to the policy record until v0.8.0, which made the four records super-nodes (George, Q162a). |
 | req-stackarmor-vdr-method-writer-6 | Idempotent | Implemented | A second run with nothing changed emits nothing. | |
