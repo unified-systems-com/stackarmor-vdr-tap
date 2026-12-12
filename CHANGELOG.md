@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.7](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.6...v0.9.7) (2026-12-12)
+
+
+### Bug Fixes
+
+* stackarmor_eval sends internet_reachable as null, clearing a stale value ([9dbd3f7](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/9dbd3f798ef9cd88c0e51e71e9744ce64e4c2104))
+* stackarmor_eval sends internet_reachable as null, clearing a stale value ([1736118](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/1736118dcae452d58fec3125f1e7bb1290285a3b))
+
 ## [0.9.6](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.5...v0.9.6) (2026-12-11)
 
 
