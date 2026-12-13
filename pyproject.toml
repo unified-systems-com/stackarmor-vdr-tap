@@ -17,10 +17,10 @@ dynamic = ["version"]
 # computing_core 0.14 is computing_core made AWS-agnostic (George Q25); stackarmor_vdr imports no AWS name from it.
 # Floor computing_core 0.16.1: 0.15.0 keys a package by (ecosystem, distro, name, version) (Q95/Q96) and 0.16.0 keys a source
 # package the same way; 0.16.1 is the release field deployment runs. Ceiling <0.17: before 1.0 only a `feat!` bumps
-# computing_core's minor, so 0.16.x carries no breaking change. fedramp_20x_vdr <0.6 already admits 0.5.13, its first release
-# on computing_core 0.16.1 (fedramp-20x-vdr-tap#95); the resolver cannot pair an earlier one with computing_core 0.16.
+# computing_core's minor, so 0.16.x carries no breaking change. Floor fedramp_20x_vdr 0.5.13: its first release on computing_core
+# 0.16.1 (fedramp-20x-vdr-tap#95); an earlier one caps computing_core below 0.15 and cannot install beside it.
 dependencies = [
-    "fedramp-20x-vdr-tap>=0.5.8,<0.6",
+    "fedramp-20x-vdr-tap>=0.5.13,<0.6",
     "computing-core-tap>=0.16.1,<0.17",
     "compliance-core-tap>=0.9.4,<0.10",
     "nh3>=0.3.7",
