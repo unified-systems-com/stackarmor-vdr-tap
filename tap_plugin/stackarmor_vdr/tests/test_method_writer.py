@@ -264,7 +264,7 @@ class TestCitations:
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-5")
     def test_a_container_owned_exposure_with_an_unstamped_program_cites_the_default(self, collectors: Any) -> None:
         estate = Estate(kev=True)
-        stray = _node(C + "package", {"ecosystem": "apk", "name": "musl", "version": "1"})
+        stray = _node(C + "package", {"ecosystem": "apk", "distro": "alpine", "name": "musl", "version": "1"})
         _edge(estate.image, "INSTALLS_PACKAGE", stray)
         estate.finding.delete()  # only the container-owned finding remains
         estate.finding_on(stray, "f2")
