@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.8](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.7...v0.9.8) (2026-12-13)
+
+
+### Bug Fixes
+
+* pin fedramp_20x_vdr 0.5.13, its first release on computing-core 0.16.1 ([ba18d8b](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/ba18d8b6af52a2be7f8620a8670413e597fa5578))
+* run on computing-core 0.16.1 ([d3e3855](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/d3e3855fe7efa82542a08551e029e312da46f576))
+* run on computing-core 0.16.1 ([d6ed936](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/d6ed93668e437f3d9b0a6288e1ef3864f20a71c9))
+
 ## [0.9.7](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.6...v0.9.7) (2026-12-12)
 
 
