@@ -61,7 +61,7 @@ class Estate:
     def __init__(self) -> None:
         self.vuln = _node(VULN, {"vuln_id": "CVE-2099-0003", "title": "t", "kev": False, "epss_score": 0.01,
                                  "cvss_vector": HHH, "cvss_version": "3.1"})  # fmt: skip
-        self.package = _node(C + "package", {"ecosystem": "rpm", "name": "openssl-libs", "version": "3.0.0-1.example"})
+        self.package = _node(C + "package", {"ecosystem": "rpm", "distro": "amzn", "name": "openssl-libs", "version": "3.0.0-1.example"})
         self.host = _node(C + "host", {"stable_id": "host-1.example", "kind": "virtual_machine"},
                           dimensions={"tap.computing.host_type": "aws-ec2"})  # fmt: skip
         _edge(self.host, "INSTALLS_PACKAGE", self.package)

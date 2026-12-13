@@ -16,6 +16,7 @@ import tap_plugin.computing_core.models as computing  # noqa: F401 - trigger mod
 import tap_plugin.fedramp_20x_vdr as base_package
 import tap_plugin.fedramp_20x_vdr.models as vdr  # noqa: F401 - trigger model registration
 import tap_plugin.stackarmor_vdr.models as sa  # noqa: F401 - trigger model registration
+from tap_plugin.computing_core.package_identity import NO_DISTRO
 from tap_plugin.fedramp_20x_vdr.deadlines import deadline_hours
 from tap_plugin.stackarmor_vdr.searches import pain
 
@@ -70,8 +71,8 @@ class Estate:
         if vector:
             payload.update(cvss_vector=vector, cvss_version="3.1")
         self.vuln = _node(VULN, payload)
-        self.root = _node(C + "package", {"ecosystem": "pypi", "name": "app", "version": "1.0"})
-        self.dep = _node(C + "package", {"ecosystem": "pypi", "name": "lib", "version": "1.0"})
+        self.root = _node(C + "package", {"ecosystem": "pypi", "distro": NO_DISTRO, "name": "app", "version": "1.0"})
+        self.dep = _node(C + "package", {"ecosystem": "pypi", "distro": NO_DISTRO, "name": "lib", "version": "1.0"})
         _edge(self.root, "REQUIRES_PACKAGE", self.dep)
         self.image = _node(
             C + "host", {"stable_id": "image", "kind": "container"}, dimensions={"tap.computing.host_type": "assert"}
@@ -301,7 +302,7 @@ class TestAgencyFlag:
     def test_a_container_row_takes_the_highest_flag_of_its_programs_counting_silence_at_the_default(self) -> None:
         estate = Estate()
         estate.stamp(archetype="dev_test", multi_agency=0)
-        orphan = _node(C + "package", {"ecosystem": "apk", "name": "musl", "version": "1"})
+        orphan = _node(C + "package", {"ecosystem": "apk", "distro": "alpine", "name": "musl", "version": "1"})
         _edge(estate.image, "INSTALLS_PACKAGE", orphan)
         finding = estate.finding_on(orphan, "f2")
         row = next(r for r in run() if r["finding_id"] == str(finding.pk))
@@ -451,7 +452,7 @@ class TestContainer:
     def test_a_container_owned_row_reduces_the_programs_involved(self) -> None:
         estate = Estate()
         estate.stamp(archetype="dev_test")
-        orphan = _node(C + "package", {"ecosystem": "apk", "name": "musl", "version": "1"})
+        orphan = _node(C + "package", {"ecosystem": "apk", "distro": "alpine", "name": "musl", "version": "1"})
         _edge(estate.image, "INSTALLS_PACKAGE", orphan)  # installed here, required by no program
         finding = estate.finding_on(orphan, "f2")
         row = next(r for r in run() if r["finding_id"] == str(finding.pk))
@@ -584,13 +585,13 @@ class TestSurface:
     @pytest.mark.spec("req-stackarmor-vdr-search-8")
     def test_the_manifest_and_ci_record_pin_the_floors(self) -> None:
         manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
-        for slug, floor in (("fedramp_20x_vdr", "0.5.8"), ("computing_core", "0.13.2"), ("compliance_core", "0.9.4")):
+        for slug, floor in (("fedramp_20x_vdr", "0.5.8"), ("computing_core", "0.16.1"), ("compliance_core", "0.9.4")):
             assert f'slug = "{slug}", min_version = "{floor}"' in manifest
         ci = json.loads((PACKAGE / "boot" / "ci.boot.json").read_text(encoding="utf-8"))
         revs = {p["slug"]: p["source"]["rev"] for p in ci["install"]["plugins"]}
         assert (revs["fedramp_20x_vdr"], revs["computing_core"], revs["compliance_core"]) == (
             "v0.5.8",
-            "v0.14.2",
+            "v0.16.1",
             "v0.9.6",  # the CI stack runs the withdrawn guard (test_method_writer), which writes v0.9.6's status
         )
 
@@ -727,7 +728,7 @@ class VmEstate:
     def __init__(self) -> None:
         self.vuln = _node(VULN, {"vuln_id": "CVE-2099-0005", "title": "t", "kev": False, "epss_score": 0.0,
                                  "cvss_vector": HHH, "cvss_version": "3.1"})  # fmt: skip
-        self.package = _node(C + "package", {"ecosystem": "rpm", "name": "openssl-libs", "version": "3.0.0-1.example"})
+        self.package = _node(C + "package", {"ecosystem": "rpm", "distro": "amzn", "name": "openssl-libs", "version": "3.0.0-1.example"})
         self.n = 0
 
     def host(self, name: str) -> Entity:
