@@ -44,4 +44,4 @@ stackarmor-finding = "tap_plugin.stackarmor_vdr.searches.finding.stackarmor_find
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "82bcd2b5b3ab0d92226ac5e438a6de3d418925454d0e330d3a569615da8aaaa0"
+sha256 = "995c740cc4cde1b1d168919409da7fcda304a38c27c6a4fd8012d5ef5f440629"
