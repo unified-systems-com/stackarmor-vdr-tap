@@ -171,7 +171,7 @@ def _settings_schema() -> dict[str, Any]:
             },
             "fedramp_class": {
                 "type": "string",
-                "enum": ["a", "b", "c", "d"],
+                "enum": list(props["fedramp_class"]["enum"]),  # both cases (Q209c); read as lower case
                 "default": props["fedramp_class"]["default"],
                 "title": "FedRAMP class",
                 "description": "The class the Searches compute deadlines for; d, the strictest, by default.",
@@ -330,6 +330,7 @@ class StackarmorEvalCollector(CollectorBase):
         settings = self.config.settings or {}
         missing = [k for k in pain.GOVERNED if k not in settings]
         p = {**pain._with_defaults({}), **{k: settings[k] for k in pain.GOVERNED if k in settings}}  # noqa: SLF001
+        p["fedramp_class"] = pain.fedramp_class_of(p.get("fedramp_class"))  # Q209c: a saved "C" reads as "c"
         try:
             if missing:
                 raise PolicyError(f"the configuration does not state {', '.join(missing)}")
