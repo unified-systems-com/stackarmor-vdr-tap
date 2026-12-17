@@ -61,8 +61,23 @@
       {
         "type": "seed-plugin",
         "plugin": "stackarmor_vdr",
+        "bundle": "archetypes",
         "enabled": true,
-        "note": "Own GRIFT: the sixteen archetypes and the four method policy records."
+        "note": "Own GRIFT: the sixteen archetypes."
+      },
+      {
+        "type": "seed-plugin",
+        "plugin": "stackarmor_vdr",
+        "bundle": "method_policy",
+        "enabled": true,
+        "note": "Own GRIFT: the four method policy records."
+      },
+      {
+        "type": "seed-plugin",
+        "plugin": "stackarmor_vdr",
+        "bundle": "pages",
+        "enabled": true,
+        "note": "Opt-in: the Search records and the finding page, seeded here to prove they import (Q209b)."
       }
     ]
   }

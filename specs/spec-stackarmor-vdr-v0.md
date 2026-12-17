@@ -61,6 +61,7 @@ Three states. A value the plugin cannot know is reported as assumed, never as th
 | req-stackarmor-vdr-finding | [Finding Walk-Through](#finding-walk-through) | In Development | The `stackarmor-finding` `module` Search runner: one finding on one component under one owner, returned as a breakdown and as the ordered steps of its evaluation. |
 | req-stackarmor-vdr-panel-finding | [The Finding Panel](#the-finding-panel) | In Development | The `stackarmor_finding` panel type: the breakdown, one field to a line with each value linked to its step, and the walk-through, a description column beside a values column with each step expandable. |
 | req-stackarmor-vdr-panel-html | [The HTML Panel](#the-html-panel) | In Development | The `stackarmor_html` panel type: styled HTML from config or from a field of a linked Search, cleaned on every render by an allowlist, so grid content can be shown as rich, good-looking markup without being able to run anything, load anything or restyle the page. |
+| req-stackarmor-vdr-pages | [Opt-In Pages Bundle](#opt-in-pages-bundle) | Implemented | The plugin's own Search records and a minimal finding page, as the GRIFT bundle `pages`, seeded only by a boot record that names it. George, Q209b. |
 | req-stackarmor-vdr-nongoals | [v0 Non-Goals](#v0-non-goals) | Implemented | What this version does not build. |
 | req-stackarmor-vdr-ceiling | [Intended-Use Ceiling](#v0-non-goals) | Backlog | The Security Requirements ceiling per agency scope; until it exists the result is the uncapped, conservative compatibility mode and says so. |
 | req-stackarmor-vdr-mitigation | [Mitigation Ladder](#v0-non-goals) | Backlog | Evidence-gated Modified C/I/A (High to Low, never None), the residual-response PAIN proxy and the retained consequence PAIN. Until it is specified, a row ruled mitigated shows the mitigation and says no PAIN adjustment applied (`req-stackarmor-vdr-search-19`). |
@@ -714,6 +715,25 @@ Not in v0, and why: a sandboxed `iframe` mode (the strongest isolation, but it c
 | req-stackarmor-vdr-panel-html-20 | The Second Check Stops The Library | Implemented | When the library's output contains anything outside the policy, the document is refused instead of shown. | A test replaces the library's result with markup that breaks the policy. |
 | req-stackarmor-vdr-panel-html-17 | The Dependency Is Recorded | In Development | `nh3` is in `pyproject` with a lower bound of 0.3.7 and no upper pin below the next major, the manifest's FIPS posture stays `compatible` with a note on the dependency, and the Sanitizer Decision above is kept current. | Approved by George, 2026-10-29. |
 | req-stackarmor-vdr-panel-html-18 | No Style Reaches The Cleaner's Allowlist | Implemented | The cleaner is configured with no `style` attribute, no `style` element and no `svg` or `math` element, and a test asserts the configured allowlist equals the one in this spec, so a library default cannot widen it. | The 2026 advisories are all in those features. |
+
+### Opt-In Pages Bundle
+----
+RID: `req-stackarmor-vdr-pages`
+
+Status: `Implemented`
+
+George, Q209 ("yes to all"), 2026-12-17: ship an opt-in GRIFT bundle of the plugin's own Search records and a minimal page with its finding panel, which a product's boot record turns on. Nothing is seeded unless the bundle is named.
+
+#### Implementation
+
+The `[grift]` bundle `pages` (`grift/pages.grift.json`, one batch with a fixed id) holds one `module` Search record per runner the manifest registers (`stackarmor-pain`, `stackarmor-summary`, `stackarmor-assets`, `stackarmor-trace` and `stackarmor-finding`), and the page `/stackarmor/finding`: a breakdown panel and a walk-through panel of the plugin's finding panel type, each reading the finding Search by `USES_SEARCH`. No Search record defaults a run configuration or a class: those belong to the instance, so the page passes them in its query string with the finding and the exposure. A `seed-plugin` step with no `bundle` imports every bundle of a plugin, so a boot record that seeds this plugin names each bundle it wants. The plugin's own CI record names all three, `pages` included, so CI proves the bundle imports. The playground's demo and codespace records named their bundles first (rampart-20x-playground-tap PR #213), so this bundle reaches no record that does not ask for it.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | :---: | --- | --- |
+| req-stackarmor-vdr-pages-1 | Imports And Names Only Its Runners | Implemented | The bundle imports through GRIFT; its Search records name exactly the runners the manifest registers; its panels are the plugin's finding panel. | George, Q209b. |
+| req-stackarmor-vdr-pages-2 | Opt-In | Implemented | The plugin's CI record seeds the plugin only by named bundles, so no record seeds `pages` without naming it. | |
 
 ### v0 Non-Goals
 ----

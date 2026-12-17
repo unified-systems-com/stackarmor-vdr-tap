@@ -32,6 +32,9 @@ USES_ARCHETYPE__stackarmor_vdr = "edges/USES_ARCHETYPE__stackarmor_vdr.edge.json
 [grift]
 archetypes = "grift/archetypes.grift.json"
 method_policy = "grift/method-policy.grift.json"
+# Opt-in (George, Q209b, 2026-12-17): the plugin's own Search records and a minimal page with its finding panel. Seeded
+# only by a boot record that names this bundle; a record that seeds the plugin must name each bundle it wants.
+pages = "grift/pages.grift.json"
 
 # Module Search runners (req-stackarmor-vdr-search-7).
 [searches]
@@ -44,4 +47,4 @@ stackarmor-finding = "tap_plugin.stackarmor_vdr.searches.finding.stackarmor_find
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "37c2c9703a3751c8847ec6f918affff188a37b4a2f4febb63ad4ec69033bfaff"
+sha256 = "4cc77f1d94f5686488fb8178ea535543cee16cb846ed6effcd4946df277e4b92"

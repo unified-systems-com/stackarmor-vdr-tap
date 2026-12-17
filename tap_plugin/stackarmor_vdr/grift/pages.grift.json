@@ -1,0 +1,349 @@
+{
+  "metadata": {
+    "grift_version": "1",
+    "spine_version": 2,
+    "type_versions": {
+      "USES_PANEL": 1,
+      "USES_SEARCH": 1,
+      "batch": 2,
+      "page": 1,
+      "panel": 1,
+      "search": 1
+    }
+  },
+  "_reserved": {},
+  "batches": [
+    {
+      "batch_entity": {
+        "entity_id": "01a28595-161e-7359-b75e-0be48f9cf7d0",
+        "entity_type": "batch",
+        "name": "stackarmor-vdr search records and finding page v0.1.0",
+        "dimensions": {}
+      },
+      "batch_node": {
+        "source": "tap_plugin.stackarmor_vdr.grift.pages",
+        "name": "stackarmor-vdr search records and finding page v0.1.0",
+        "description": "Opt-in: stackarmor_vdr's own Search records and a minimal page, /stackarmor/finding, with its finding panel. Seeded only by a boot record that names the bundle `pages` (George, Q209b, 2026-12-17)."
+      },
+      "nodes": [
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7a21-930e-fdbb151e33e8",
+            "entity_type": "page",
+            "name": "StackArmor Finding Walk-Through",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "StackArmor Finding Walk-Through",
+            "slug": "/stackarmor/finding",
+            "discoverable": false,
+            "description": "One open exposure, followed step by step under StackArmor's method. The query string names the finding, the exposure and the run configuration.",
+            "layout": {
+              "columns": {
+                "col-1": {
+                  "width": "12fr",
+                  "band": 1,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "stackarmor-finding-breakdown",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-2": {
+                  "width": "12fr",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "stackarmor-finding-walk",
+                      "height": "auto"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7554-84f4-99ba4b05762e",
+            "entity_type": "search",
+            "name": "stackarmor_vdr — stackarmor-pain",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "stackarmor_vdr — stackarmor-pain",
+            "description": "One row per reach row, with its StackArmor PAIN, every intermediate and the deadline.",
+            "search_type": "module",
+            "root": "node",
+            "definition": {
+              "runner_key": "tap_plugin.stackarmor_vdr.searches.pain:stackarmor-pain"
+            },
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "run_configuration_id": {
+                  "type": "string",
+                  "description": "The stackarmor_eval run configuration whose settings the Search reads; the memo's values when absent."
+                },
+                "fedramp_class": {
+                  "type": "string",
+                  "description": "The FedRAMP class the deadline is read for, a to d (upper case reads as lower case)."
+                }
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-74b0-aae9-b3042b5e0b3f",
+            "entity_type": "search",
+            "name": "stackarmor_vdr — stackarmor-summary",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "stackarmor_vdr — stackarmor-summary",
+            "description": "Counts of the stackarmor-pain rows by the view named (by_pain by default).",
+            "search_type": "module",
+            "root": "node",
+            "definition": {
+              "runner_key": "tap_plugin.stackarmor_vdr.searches.pain:stackarmor-summary"
+            },
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "run_configuration_id": {
+                  "type": "string",
+                  "description": "The stackarmor_eval run configuration whose settings the Search reads; the memo's values when absent."
+                },
+                "fedramp_class": {
+                  "type": "string",
+                  "description": "The FedRAMP class the deadline is read for, a to d (upper case reads as lower case)."
+                },
+                "view": {
+                  "type": "string",
+                  "default": "by_pain",
+                  "description": "Which count."
+                }
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-78f3-97a0-f1cf33b443f6",
+            "entity_type": "search",
+            "name": "stackarmor_vdr — stackarmor-assets",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "stackarmor_vdr — stackarmor-assets",
+            "description": "One row per program or host, with its profile and where it came from.",
+            "search_type": "module",
+            "root": "node",
+            "definition": {
+              "runner_key": "tap_plugin.stackarmor_vdr.searches.pain:stackarmor-assets"
+            },
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "run_configuration_id": {
+                  "type": "string",
+                  "description": "The stackarmor_eval run configuration whose settings the Search reads; the memo's values when absent."
+                }
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7fae-a409-97f9c2c8e261",
+            "entity_type": "search",
+            "name": "stackarmor_vdr — stackarmor-trace",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "stackarmor_vdr — stackarmor-trace",
+            "description": "The objects behind one finding's score, as a graph.",
+            "search_type": "module",
+            "root": "node",
+            "definition": {
+              "runner_key": "tap_plugin.stackarmor_vdr.searches.pain:stackarmor-trace"
+            },
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "entity_id": {
+                  "type": "string",
+                  "description": "The finding."
+                }
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7da7-ac08-876d0b716f81",
+            "entity_type": "search",
+            "name": "stackarmor_vdr — stackarmor-finding",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "stackarmor_vdr — stackarmor-finding",
+            "description": "One reach row, explained from the finding to its deadline: named by row_key, or by component_id and owner_id.",
+            "search_type": "module",
+            "root": "node",
+            "definition": {
+              "runner_key": "tap_plugin.stackarmor_vdr.searches.finding:stackarmor-finding"
+            },
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "finding_id": {
+                  "type": "string",
+                  "description": "The finding."
+                },
+                "row_key": {
+                  "type": "string",
+                  "description": "The stackarmor-pain row's row_key."
+                },
+                "component_id": {
+                  "type": "string",
+                  "description": "The component it is on."
+                },
+                "owner_id": {
+                  "type": "string",
+                  "description": "The owner."
+                },
+                "container_id": {
+                  "type": "string",
+                  "description": "The container."
+                },
+                "run_configuration_id": {
+                  "type": "string",
+                  "description": "The stackarmor_eval run configuration whose settings the Search reads; the memo's values when absent."
+                },
+                "fedramp_class": {
+                  "type": "string",
+                  "description": "The FedRAMP class the deadline is read for, a to d (upper case reads as lower case)."
+                }
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7724-ad5b-8fd17ec00c91",
+            "entity_type": "panel",
+            "name": "Breakdown",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Breakdown",
+            "slug": "stackarmor-finding-breakdown",
+            "description": "Each field of the rating, linked to the step that explains it.",
+            "view": "stackarmor_vdr/panels/finding.html",
+            "config": {
+              "part": "breakdown",
+              "hide_header": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7678-9ee8-ad658838d66e",
+            "entity_type": "panel",
+            "name": "Walk-Through",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Walk-Through",
+            "slug": "stackarmor-finding-walk",
+            "description": "The steps from the vulnerability to the deadline.",
+            "view": "stackarmor_vdr/panels/finding.html",
+            "config": {
+              "part": "walkthrough",
+              "hide_header": false
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7c56-9559-9da380672362",
+            "entity_type": "edge",
+            "name": "Breakdown USES_SEARCH stackarmor_vdr finding",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "01a28595-161e-7724-ad5b-8fd17ec00c91",
+            "to_entity_id": "01a28595-161e-7da7-ac08-876d0b716f81",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-79cd-b364-f2ce338c3c9e",
+            "entity_type": "edge",
+            "name": "StackArmor Finding USES_PANEL stackarmor-finding-breakdown",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "01a28595-161e-7a21-930e-fdbb151e33e8",
+            "to_entity_id": "01a28595-161e-7724-ad5b-8fd17ec00c91",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "stackarmor-finding-breakdown"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7d27-94ae-f819b12dc3ca",
+            "entity_type": "edge",
+            "name": "Walk-Through USES_SEARCH stackarmor_vdr finding",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "01a28595-161e-7678-9ee8-ad658838d66e",
+            "to_entity_id": "01a28595-161e-7da7-ac08-876d0b716f81",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "01a28595-161e-7f40-95ac-7dfb9465481e",
+            "entity_type": "edge",
+            "name": "StackArmor Finding USES_PANEL stackarmor-finding-walk",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "01a28595-161e-7a21-930e-fdbb151e33e8",
+            "to_entity_id": "01a28595-161e-7678-9ee8-ad658838d66e",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "stackarmor-finding-walk"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
