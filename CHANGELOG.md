@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.10](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.9...v0.9.10) (2026-12-17)
+
+
+### Bug Fixes
+
+* map every reach row of a source exposure to it in the PAIN Search ([4fb9950](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/4fb9950065ffdf415d56aa468aa7a37501736ad5))
+* map every reach row of a source exposure to it in the PAIN Search ([05e5907](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/05e59078c28f47f1c875251b58a6070906dff38a))
+* raise the fedramp_20x_vdr floor and CI pin to v0.5.16 ([d7e021a](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/d7e021a21188923bc18811398d3c0e8246ca968d))
+
 ## [0.9.9](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.8...v0.9.9) (2026-12-16)
 
 
