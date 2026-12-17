@@ -383,11 +383,15 @@ def exposure_ids_of(reach: list[dict[str, Any]], *, entity_id: str | None, db_al
     """
     if not reach:
         return {}
-    return {
-        _row_key(x): x["exposure_id"]
-        for x in open_exposure_rows(db_alias, finding_id=entity_id)
-        if x.get("in_reach", True)
-    }
+    out: dict[tuple[Any, ...], str] = {}
+    for x in open_exposure_rows(db_alias, finding_id=entity_id):
+        if not x.get("in_reach", True):
+            continue
+        # A source exposure (req-fedramp-20x-vdr-exposure-7) stands for several reach rows, one per binary and finding;
+        # its `members` name each, so every one of those rows finds it. Any other exposure is its own row.
+        for member in x.get("members") or [x]:
+            out[_row_key(member)] = x["exposure_id"]
+    return out
 
 
 def pain_rows(p: dict[str, Any], *, db_alias: str) -> list[dict[str, Any]]:

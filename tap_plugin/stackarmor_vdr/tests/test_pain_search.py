@@ -908,3 +908,18 @@ class TestNoOwnerReason:
         e.finding(e.host("host-1.example"))
         row = one()
         assert (row["owner_kind"], row["no_owner_reason"], row["profile_source"]) == ("host", None, "default")
+
+
+@pytest.mark.spec("req-stackarmor-vdr-search-24")
+def test_every_member_row_of_a_source_exposure_finds_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A source exposure (req-fedramp-20x-vdr-exposure-7) stands for one reach row per binary; each finds its id."""
+    rows = [
+        {"exposure_id": "x-source", "in_reach": True, "finding_id": "f1", "component_id": None, "owner_id": "h", "container_id": None,
+         "members": [{"finding_id": "f1", "component_id": "p1", "owner_id": "h", "container_id": None},
+                     {"finding_id": "f2", "component_id": "p2", "owner_id": "h", "container_id": None}]},
+        {"exposure_id": "x-binary", "in_reach": True, "finding_id": "f3", "component_id": "p3", "owner_id": "h", "container_id": None},
+        {"exposure_id": "x-gone", "in_reach": False, "finding_id": "f4", "component_id": "p4", "owner_id": "h", "container_id": None},
+    ]  # fmt: skip
+    monkeypatch.setattr(pain, "open_exposure_rows", lambda db_alias, finding_id=None: rows)
+    got = pain.exposure_ids_of([{"finding_id": "f1"}], entity_id=None, db_alias="default")
+    assert got == {("f1", "p1", "h", None): "x-source", ("f2", "p2", "h", None): "x-source", ("f3", "p3", "h", None): "x-binary"}
