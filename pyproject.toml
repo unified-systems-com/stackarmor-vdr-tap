@@ -19,10 +19,12 @@ dynamic = ["version"]
 # package the same way; 0.16.1 is the release field deployment runs. Ceiling <0.17: before 1.0 only a `feat!` bumps
 # computing_core's minor, so 0.16.x carries no breaking change. Floor fedramp_20x_vdr 0.5.13: its first release on computing_core
 # 0.16.1 (fedramp-20x-vdr-tap#95); an earlier one caps computing_core below 0.15 and cannot install beside it.
+# Floors equal the CI pins (Q187b), 2026-12-17: fedramp_20x_vdr 0.5.16 (open_exposure_rows' members, which map a source
+# exposure's reach rows to it), compliance_core 0.9.9 (the floor of that fedramp_20x_vdr) and computing_core 0.16.2.
 dependencies = [
-    "fedramp-20x-vdr-tap>=0.5.13,<0.6",
-    "computing-core-tap>=0.16.1,<0.17",
-    "compliance-core-tap>=0.9.4,<0.10",
+    "fedramp-20x-vdr-tap>=0.5.16,<0.6",
+    "computing-core-tap>=0.16.2,<0.17",
+    "compliance-core-tap>=0.9.9,<0.10",
     "nh3>=0.3.7",
 ]
 
