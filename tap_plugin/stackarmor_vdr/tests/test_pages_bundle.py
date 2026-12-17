@@ -10,7 +10,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-
 from tap_grid.grift import grift_import
 from tap_grid.models import Entity
 
