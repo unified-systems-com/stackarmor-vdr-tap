@@ -94,6 +94,14 @@ class TestSchema:
         declaration = check_declaration(writer.StackarmorEvalCollector)
         assert validation_errors(declaration, settings(**bad))
 
+    @pytest.mark.spec("req-stackarmor-vdr-search-25")
+    def test_the_class_in_upper_case_is_valid_at_the_same_version(self) -> None:
+        declaration = check_declaration(writer.StackarmorEvalCollector)
+        assert declaration.schema_version == 1
+        assert validation_errors(declaration, settings(fedramp_class="C")) == []
+        assert validation_errors(declaration, settings(fedramp_class="E"))
+        assert pain.fedramp_class_of("C") == "c" and pain.fedramp_class_of("cc") == "cc"
+
     @pytest.mark.spec("req-stackarmor-vdr-config-1")
     def test_an_unstated_value_is_refused(self) -> None:
         declaration = check_declaration(writer.StackarmorEvalCollector)

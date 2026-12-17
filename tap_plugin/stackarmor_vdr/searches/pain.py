@@ -82,7 +82,8 @@ INPUT_SCHEMA: dict[str, Any] = {
         "epss_irv": {**_NUMBER, "default": 0.20, "description": "EPSS threshold for an internet-reachable row."},
         "epss_non_irv": {**_NUMBER, "default": 0.55, "description": "EPSS threshold for a row that is not."},
         "multi_agency": {"type": "integer", "enum": [0, 1], "default": 1, "description": "The affected-agency flag m."},
-        "fedramp_class": {"type": "string", "enum": ["a", "b", "c", "d"], "default": "d"},
+        # Q209c: upper case is accepted and read as lower case (`fedramp_class_of`).
+        "fedramp_class": {"type": "string", "enum": ["a", "b", "c", "d", "A", "B", "C", "D"], "default": "d"},
         "scheme": {"type": "string", "minLength": 1, "default": "stackarmor", "description": "Stamp scheme to read."},
         "evaluation_scheme": {
             "type": "string",
@@ -204,6 +205,17 @@ def configured_parameters(run_configuration_id: str | None = None, *, db_alias: 
     }
 
 
+CLASSES = ("a", "b", "c", "d")
+
+
+def fedramp_class_of(value: Any) -> Any:
+    """A FedRAMP class given in upper case (`A` to `D`) as its lower-case name (George, Q209c); any other value as it is,
+    for the reader to refuse (`req-stackarmor-vdr-search-25`)."""
+    if isinstance(value, str) and value.lower() in CLASSES and len(value) == 1:
+        return value.lower()
+    return value
+
+
 def _with_defaults(inputs: dict[str, Any], *, db_alias: str | None = None) -> dict[str, Any]:
     """Every input, defaulted: an explicit input, else (with ``db_alias``) the method writer's configuration, else the
     memo. ``p["_parameters"]`` says where the governed defaults came from."""
@@ -217,6 +229,7 @@ def _with_defaults(inputs: dict[str, Any], *, db_alias: str | None = None) -> di
         source = configured_parameters(inputs.get("run_configuration_id"), db_alias=db_alias)
         merged.update(copy.deepcopy(source["values"]))
     merged.update({k: v for k, v in inputs.items() if v is not None})
+    merged["fedramp_class"] = fedramp_class_of(merged.get("fedramp_class"))
     validate_policy(merged)  # a weight or threshold outside the method's domain is refused before any row is scored
     merged["_parameters"] = {k: v for k, v in source.items() if k != "values"}
     return merged

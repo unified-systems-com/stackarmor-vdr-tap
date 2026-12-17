@@ -154,6 +154,12 @@ class TestRow:
         )
         assert row["profile_source"] == "archetype" and row["scheme"] == "stackarmor"
 
+    @pytest.mark.spec("req-stackarmor-vdr-search-25")
+    def test_the_class_in_upper_case_reads_as_lower_case(self) -> None:
+        Estate()
+        upper, lower = one(fedramp_class="B"), one(fedramp_class="b")
+        assert upper == lower and upper["fedramp_class"] == "b"
+
     @pytest.mark.spec("req-stackarmor-vdr-search-1")
     def test_the_deadline_is_the_bases_for_the_column_and_class(self) -> None:
         Estate(kev=True).stamp(archetype="app_tier")
