@@ -14,7 +14,7 @@ H, M, L, N = "high", "medium", "low", "none"
 PARAMS = {
     "impact_weights": {"none": 0, "low": 0.22, "high": 0.56},
     "requirement_weights": {"low": 0.5, "medium": 1.0, "high": 1.5},
-    "u1": 0.28, "u2": 0.56, "theta3": 0.933, "epss_irv": 0.2, "epss_non_irv": 0.55, "multi_agency": 1,
+    "u1": 0.28, "u2": 0.56, "theta3": 0.933, "multi_agency": 1,
 }  # fmt: skip
 
 
@@ -29,7 +29,8 @@ def row_for(impact: tuple[str, str, str], req: tuple[str, str, str], m: int, **o
         "subsequent": None, "cr": req[0], "ir": req[1], "ar": req[2], "profile_source": "archetype", "classification": "classified",
         "u": f"{result.u:.6f}", "s": f"{result.s:.6f}", "word": result.word, "m": m, "multi_agency_source": "stamp",
         "pain": result.pain, "lev": True, "irv": True, "column": "lev_irv", "fedramp_class": "d", "deadline_hours": 168,
-        "uncapped": True,
+        "uncapped": True, "lev_basis": "record", "lev_level": "exposure", "lev_record_ids": ["r1"],
+        "lev_analyzers": ["kev_epss"], "irv_level": "host", "irv_record_ids": ["r2"], "irv_analyzers": ["scanner-x"],
     }  # fmt: skip
     return {**row, **over}
 
@@ -38,9 +39,15 @@ def extra(**over: Any) -> dict[str, Any]:
     base = {
         "vuln": {"title": "t", "kev": True, "epss": 0.9, "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "version": "3.1"},
         "programs": [{"name": "app", "levels": (M, M, M), "source": "archetype", "m": 1}],
-        "factors": {"likely_exploitable": None, "internet_reachable": True},
     }  # fmt: skip
     return {**base, **over}
+
+
+#: A row no analysis record decided: LEV and IRV are the worst case.
+UNANALYZED = {
+    "lev_basis": "unanalyzed", "lev_level": None, "lev_record_ids": None, "lev_analyzers": None,
+    "irv_level": None, "irv_record_ids": None, "irv_analyzers": None,
+}  # fmt: skip
 
 
 def words(text: str) -> int:
@@ -111,7 +118,7 @@ class TestText:
         if variant == "assumed":
             row.update(impact_source="assumed", multi_agency_source="assumed", profile_source="default", classification="unclassified")
             ex["vuln"] = {**ex["vuln"], "kev": None, "epss": None, "vector": None}
-            ex["factors"] = {"likely_exploitable": None, "internet_reachable": None}
+            row.update(UNANALYZED)
         steps = build(row, ex, PARAMS)["steps"]
         assert sum(words(s["summary"]) for s in steps) <= 550
         for s in steps:
@@ -188,3 +195,29 @@ class TestVendorVex:
         assert first["summary"] == plain["steps"][0]["summary"]
         assert [i["label"] for i in first["inputs"]][-2:] == ["Vendor statement (Amazon Linux)"] * 2
         assert cited["breakdown"] == plain["breakdown"] and cited["steps"][1:] == plain["steps"][1:]
+
+
+class TestLikelyExploitableStep:
+    @pytest.mark.spec("req-stackarmor-vdr-finding-17")
+    def test_the_step_names_the_deciding_records_and_analyzers(self) -> None:
+        steps = {s["title"]: s for s in build(row_for((H, H, H), (M, M, M), 1), extra(), PARAMS)["steps"]}
+        shown = {i["label"]: (i["value"], i["assumed"]) for i in steps["Likely Exploitable"]["inputs"]}
+        assert shown["Exploitability decided by"] == ("kev_epss at the exposure level", False)
+        assert shown["Exploitability records"] == ("r1", False)
+        assert shown["Reachability decided by"] == ("scanner-x at the host level", False)
+        assert shown["Reachability records"] == ("r2", False)
+        assert "kev_epss" not in steps["Likely Exploitable"]["summary"]  # the summary stays short; the inputs name them
+
+    @pytest.mark.spec("req-stackarmor-vdr-finding-5")
+    @pytest.mark.spec("req-stackarmor-vdr-finding-17")
+    def test_no_record_is_shown_assumed_and_listed(self) -> None:
+        row = row_for((H, H, H), (M, M, M), 1, **UNANALYZED)
+        built = build(row, extra(), PARAMS)
+        steps = {s["title"]: s for s in built["steps"]}
+        shown = {i["label"]: (i["value"], i["assumed"]) for i in steps["Likely Exploitable"]["inputs"]}
+        assert shown["Exploitability decided by"] == ("no record", True)
+        assert shown["Reachability decided by"] == ("no record", True)
+        marked = {b["key"] for b in built["breakdown"] if b["assumed"]}
+        assert {"lev", "column"} <= marked
+        summary = steps["What Is Assumed"]["summary"]
+        assert "likelihood" in summary and "reachability" in summary

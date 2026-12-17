@@ -179,7 +179,6 @@ POLICIES = {
     "unclassified_is_high": "pain",
     "missing_vector_is_high": "pain",
     "unstated_agency_flag_is_one": "pain",
-    "unobserved_is_likely_exploitable": "likely_exploitable",
 }
 
 
@@ -189,7 +188,7 @@ def _policy_document() -> dict[str, Any]:
 
 class TestMethodPolicy:
     @pytest.mark.spec("req-stackarmor-vdr-policy-2")
-    def test_the_four_are_seeded_and_a_reseed_adds_none(self) -> None:
+    def test_the_three_are_seeded_and_a_reseed_adds_none(self) -> None:
         for _ in range(2):
             result = grift_import(_policy_document())
             assert result.success, result.errors
@@ -198,7 +197,7 @@ class TestMethodPolicy:
         assert all(r.statement and r.documented_in for r in rows.values())
 
     @pytest.mark.spec("req-stackarmor-vdr-policy-2")
-    def test_the_seed_and_the_collector_name_the_same_four(self) -> None:
+    def test_the_seed_and_the_collector_name_the_same_three(self) -> None:
         from tap_plugin.stackarmor_vdr.collectors.stackarmor_eval.collector import POLICY_NAMES
 
         assert sorted(POLICY_NAMES) == sorted(POLICIES)

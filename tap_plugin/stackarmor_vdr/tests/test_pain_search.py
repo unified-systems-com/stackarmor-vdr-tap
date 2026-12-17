@@ -1,4 +1,4 @@
-"""The PAIN Searches (`req-stackarmor-vdr-search`, `-stamp-3/4/7`, `-archetypes-2/3/6`, `-exposure-3/4`).
+"""The PAIN Searches (`req-stackarmor-vdr-search`, `-stamp-3/4/7`, `-archetypes-2/3/6`, `-exposure-5`).
 
 Each test builds a small estate through the service layer with computing_core's real types: a program with a root package, an
 image host that installs it, a container that runs the program, and a finding on the package.
@@ -6,7 +6,9 @@ image host that installs it, a container that runs the program, and a finding on
 
 from __future__ import annotations
 
+import datetime
 import json
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +38,22 @@ SEEDS = (
 HHH = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
 
 pytestmark = pytest.mark.django_db(transaction=True, databases=["default", "search_readonly"])
+
+ANALYZES_EXPOSURE = "ANALYZES_EXPOSURE__fedramp_20x_vdr"
+
+
+def record(kind: str, target: Entity, edge: str, *, analyzer: str, value: bool) -> Entity:
+    """One analysis record (`likely_exploitability` or `network_reachability`) by ``analyzer`` about ``target``."""
+    model = vdr.LikelyExploitability if kind == "exploitability" else vdr.NetworkReachability
+    flag = "likely_exploitable" if kind == "exploitability" else "reachable"
+    made = create_node(model.ENTITY_TYPE, {
+        "analyzer": analyzer, "analyzer_key": f"{analyzer}/{target.pk}", flag: value,
+        "analysis": {"basis": "test"}, "analyzed_at": datetime.datetime.now(UTC).isoformat(),
+    })  # fmt: skip
+    assert made.success, made.errors
+    entity = Entity.objects.get(pk=made.entity_id)
+    create_edge(entity, target, edge)
+    return entity
 
 
 def _node(type_slug: str, payload: dict[str, Any], dimensions: dict[str, str] | None = None) -> Entity:
@@ -137,6 +155,7 @@ class TestRow:
             "finding_id", "vuln_id", "component", "component_id", "container_id", "container", "owner_kind", "owner_id",
             "owner", "scheme", "profile_source", "impact_source", "c", "i", "a", "cr", "ir", "ar", "u", "s", "word", "m",
             "multi_agency_source", "pain", "lev", "irv", "column", "fedramp_class", "deadline_hours", "uncapped",
+            "lev_basis", *pain.RECORD_FIELDS,
         }  # fmt: skip
         assert (row["owner_kind"], row["owner_id"], row["container_id"]) == (
             "program", str(estate.program.pk), str(estate.container.pk),
@@ -473,61 +492,58 @@ class TestImpactAndExposure:
         row = one()
         assert (row["c"], row["i"], row["a"], row["impact_source"]) == ("high", "high", "high", "assumed")
 
-    @pytest.mark.spec("req-stackarmor-vdr-exposure-1")
-    def test_low_epss_and_no_kev_is_not_likely_and_takes_the_nlev_column(self) -> None:
+    @pytest.mark.spec("req-stackarmor-vdr-exposure-5")
+    def test_kev_and_epss_are_not_read_with_no_record_lev_and_irv_are_true(self, collectors: Any) -> None:
+        """Q201a: the method computes no LEV. KEV false and EPSS 0.01 no longer make a row not likely exploitable; with
+        no record the base's resolution is `None`, read as true, the worst case."""
         Estate(kev=False, epss=0.01).stamp(archetype="app_tier")
+        collectors.expose()
         row = one()
-        assert (row["lev"], row["column"]) == (False, "nlev")
+        assert (row["lev"], row["irv"], row["lev_basis"], row["column"]) == (True, True, "unanalyzed", "lev_irv")
 
-    @pytest.mark.spec("req-stackarmor-vdr-exposure-2")
-    def test_the_epss_thresholds_are_inputs(self) -> None:
-        Estate(kev=False, epss=0.30).stamp(archetype="app_tier")
-        assert one()["lev"] is True
-        assert one(epss_irv=0.9)["lev"] is False
+    @pytest.mark.spec("req-stackarmor-vdr-exposure-5")
+    def test_lev_is_the_bases_resolution_and_no_input_changes_it(self, collectors: Any) -> None:
+        """A `kev_epss` record `false` on the exposure is the resolution, whatever KEV and EPSS say, and no input of the
+        Search changes it (the removed EPSS thresholds are refused, `search-3`)."""
+        Estate(kev=True, epss=0.99).stamp(archetype="app_tier")
+        collectors.expose()
+        (exposure,) = vdr.VdrExposure.objects.live()
+        made = record(
+            "exploitability", Entity.objects.get(pk=exposure.entity_id), ANALYZES_EXPOSURE, analyzer="kev_epss", value=False
+        )
+        row = one()
+        assert (row["lev"], row["lev_basis"], row["column"]) == (False, "record", "nlev")
+        assert (row["lev_analyzers"], row["lev_record_ids"]) == (["kev_epss"], [str(made.pk)])
+        assert one(multi_agency=0, fedramp_class="a")["lev"] is False
 
-    @pytest.mark.spec("req-stackarmor-vdr-exposure-3")
-    @pytest.mark.spec("req-stackarmor-vdr-exposure-4")
-    @pytest.mark.parametrize("backed", [True, False])
-    def test_an_evidenced_factor_overrides_kev_and_epss_for_the_evaluation_scheme(
-        self, backed: bool, monkeypatch: pytest.MonkeyPatch, collectors: Any
-    ) -> None:
-        Estate(kev=not backed, epss=0.0 if backed else 0.99).stamp(archetype="app_tier")
-        collectors.expose()  # backed factors are read per exposure (`search-16`)
-        seen: dict[str, Any] = {}
-
-        def fake(ids: Any, *, scheme: str, db_alias: str) -> dict[str, dict[str, Any]]:
-            seen["scheme"], seen["ids"] = scheme, list(ids)
-            return {str(i): {"likely_exploitable": backed, "internet_reachable": None, "pain": None} for i in ids}
-
-        monkeypatch.setattr(pain, "backed_factors", fake)
-        row = one(evaluation_scheme="algo2")
-        assert row["lev"] is backed
-        assert seen["scheme"] == "algo2"
-        assert seen["ids"] == [row["exposure_id"]]
+    @pytest.mark.spec("req-stackarmor-vdr-search-3")
+    @pytest.mark.parametrize("removed", [{"evaluation_scheme": "max"}, {"epss_irv": 0.2}, {"epss_non_irv": 0.55}])
+    def test_the_removed_inputs_are_refused(self, removed: dict[str, Any]) -> None:
+        Estate()
+        with pytest.raises(ValueError, match="unknown input"):
+            run(**removed)
 
     @pytest.mark.spec("req-stackarmor-vdr-search-16")
-    def test_factors_are_read_per_exposure_and_a_row_without_one_reads_unbacked(
-        self, monkeypatch: pytest.MonkeyPatch, collectors: Any
-    ) -> None:
+    def test_lev_and_irv_are_read_per_exposure_and_a_row_without_one_reads_true(self, collectors: Any) -> None:
         estate = Estate(kev=True)
         second = _node(C + "host", {"stable_id": "c2", "kind": "container"}, dimensions={"tap.computing.host_type": "assert"})
         _edge(second, "RUNS_IMAGE", estate.image)
         app = _program("c2", "app")  # one program instance per runner
         _edge(app, "RUNS_PACKAGE", estate.root)
         _edge(second, "RUNS_PROGRAM", app)
-        assert {r["exposure_id"] for r in run()} == {None}  # no exposure yet: nothing is backed, the worst case
+        rows = run()
+        assert {r["exposure_id"] for r in rows} == {None}  # no exposure yet: the worst case
+        assert {(r["lev"], r["irv"], r["lev_basis"]) for r in rows} == {(True, True, "unanalyzed")}
         collectors.expose()
         rows = run()
         ids = [r["exposure_id"] for r in rows]
         assert len(rows) == 2 and None not in ids and len(set(ids)) == 2  # one exposure per container
-
-        def fake(wanted: Any, *, scheme: str, db_alias: str) -> dict[str, dict[str, Any]]:
-            # Only the first container's exposure carries an evidence-backed `likely_exploitable` false.
-            return {str(i): {"likely_exploitable": False if i == ids[0] else None, "internet_reachable": None, "pain": None} for i in wanted}
-
-        monkeypatch.setattr(pain, "backed_factors", fake)
-        lev = {r["exposure_id"]: r["lev"] for r in run()}
-        assert lev == {ids[0]: False, ids[1]: True}
+        # Only the first container's exposure has a record: likely exploitable false, and not internet-reachable.
+        first = Entity.objects.get(pk=ids[0])
+        record("exploitability", first, ANALYZES_EXPOSURE, analyzer="person:alice", value=False)
+        record("reachability", first, ANALYZES_EXPOSURE, analyzer="person:alice", value=False)
+        got = {r["exposure_id"]: (r["lev"], r["irv"]) for r in run()}
+        assert got == {ids[0]: (False, False), ids[1]: (True, True)}
 
 
 class TestAssets:
@@ -576,10 +592,10 @@ class TestSurface:
         assert props["impact_weights"]["default"] == {"none": 0, "low": 0.22, "high": 0.56}
         assert props["requirement_weights"]["default"] == {"low": 0.5, "medium": 1.0, "high": 1.5}
         assert (props["u1"]["default"], props["u2"]["default"], props["theta3"]["default"]) == (0.28, 0.56, 0.933)
-        assert (props["epss_irv"]["default"], props["epss_non_irv"]["default"]) == (0.20, 0.55)
         assert (props["multi_agency"]["default"], props["fedramp_class"]["default"]) == (1, "d")
-        assert (props["scheme"]["default"], props["evaluation_scheme"]["default"]) == ("stackarmor", "max")
-        for module in ("score.py", "exposure.py", "impact.py"):
+        assert props["scheme"]["default"] == "stackarmor"
+        assert not {"evaluation_scheme", "epss_irv", "epss_non_irv"} & set(props)  # Q201a: not this method's
+        for module in ("score.py", "impact.py"):
             text = (PACKAGE / module).read_text(encoding="utf-8")
             assert "0.933" not in text and "1.5" not in text and "0.22" not in text, module
 
@@ -591,7 +607,9 @@ class TestSurface:
     @pytest.mark.spec("req-stackarmor-vdr-search-8")
     def test_the_manifest_and_ci_record_pin_the_floors(self) -> None:
         manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
-        for slug, floor in (("fedramp_20x_vdr", "0.5.16"), ("computing_core", "0.16.2"), ("compliance_core", "0.9.9")):
+        # fedramp_20x_vdr 0.6.0: the analysis resolutions and the PAIN-only method shape (Q201a). The CI record moves
+        # to v0.6.0 when it is released; until then it still pins v0.5.16 below.
+        for slug, floor in (("fedramp_20x_vdr", "0.6.0"), ("computing_core", "0.16.2"), ("compliance_core", "0.9.9")):
             assert f'slug = "{slug}", min_version = "{floor}"' in manifest
         ci = json.loads((PACKAGE / "boot" / "ci.boot.json").read_text(encoding="utf-8"))
         revs = {p["slug"]: p["source"]["rev"] for p in ci["install"]["plugins"]}
@@ -886,7 +904,7 @@ class TestDroppedProgramOwner:
         for host in {r["host_id"] for r in program_rows}:
             create_edge(host_stamp, Entity.objects.get(pk=host), "PROFILES_HOST__stackarmor_vdr")
         p = pain._with_defaults({}, db_alias="default")
-        scored = pain.score_rows(program_rows, p, factors=[pain.NO_FACTORS] * len(program_rows), db_alias="default")
+        scored = pain.score_rows(program_rows, p, db_alias="default")
         for row, _ in scored:
             assert (levels(row), row["profile_source"], row["classification"]) == (
                 ("high", "high", "high"),

@@ -14,10 +14,9 @@ class MethodPolicy(BaseModel):
     """One default the method applies when an input is missing, stated as a record of its own.
 
     When the method writer (`stackarmor_eval`) writes a value that rests on a default (an unclassified program is High on
-    C, I and A; a missing CVSS vector is High; an unstated agency flag is 1; an unobserved KEV or EPSS is likely
-    exploitable), the evaluation cites this record through `CITES_METHOD_INPUT`, so the default is backed like any other
-    input and never needs an invented one (`req-fedramp-20x-vdr-method-6`). The records are seeded once; the provider
-    owns the wording.
+    C, I and A; a missing CVSS vector is High; an unstated agency flag is 1), the evaluation names this record in its
+    `method_defaults`, so the default is backed like any other input and never needs an invented one
+    (`req-fedramp-20x-vdr-method-6`). The records are seeded once; the provider owns the wording.
 
     Spec: specs/spec-stackarmor-vdr-v0.md (req-stackarmor-vdr-policy).
     """

@@ -49,20 +49,19 @@ class StackarmorVdrConfig(TapPluginConfig):
             cls=StackarmorEvalCollector,
             name="StackArmor VDR Evaluations",
             description=(
-                "Scores every open VDR exposure with the stackArmor method and writes the result as a VDR evaluation "
-                "of scheme stackarmor (PAIN and likely exploitable), citing the stamps, archetypes, vulnerability and "
-                "method defaults each value was computed from. Re-sends only what changed. Schedule it after the "
+                "Scores every open VDR exposure with the stackArmor method and writes its PAIN level as a VDR "
+                "evaluation of scheme stackarmor, citing the stamps, archetypes and vulnerability it was computed from "
+                "and naming the method defaults it rests on. Re-sends only what changed. Schedule it after the "
                 "exposure collector. Reads the grid, calls no external service and needs no credential."
             ),
         )
-        # A person's evidence never backs a factor of the method's own evaluations: they are its result, re-sent each
-        # time it changes, and a person evidences the `max` evaluation the method reads (accepts_evidence=False).
+        # A PAIN-only method (Q201a): likely exploitability and reachability are the base's analysis records, so the
+        # method registers no evidence rule (req-stackarmor-vdr-method-writer-10).
         register_method(
             scheme=SCHEME,
             evaluator=EVALUATOR,
             collector=(COLLECTOR_SCOPE, COLLECTOR_KEY),
-            accepts_evidence=False,
-            # The names its evaluations may put in `method_defaults` (req-stackarmor-vdr-method-writer-5): the four seeded
-            # method_policy records' names (req-stackarmor-vdr-policy).
+            # The names its evaluations may put in `method_defaults` (req-stackarmor-vdr-method-writer-5): the three
+            # seeded method_policy records' names (req-stackarmor-vdr-policy).
             documented_defaults=POLICY_NAMES,
         )

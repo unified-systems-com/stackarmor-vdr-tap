@@ -14,7 +14,7 @@ from tap_plugin.stackarmor_vdr.collectors.stackarmor_eval import collector as wr
 from tap_plugin.stackarmor_vdr.searches import pain
 
 from tap_cares.runs import RunStatus
-from tap_cares.run_configuration import check_declaration, validation_errors
+from tap_cares.run_configuration import assert_migrates, check_declaration, validation_errors
 from tap_cares.services.run_configuration import RunConfigurationRefused
 from tap_grid.gryphon import read_scope
 from tap_grid.models import Entity
@@ -31,8 +31,6 @@ MEMO = {
     "u1": 0.28,
     "u2": 0.56,
     "theta3": 0.933,
-    "epss_irv": 0.20,
-    "epss_non_irv": 0.55,
     "multi_agency": 1,
     "fedramp_class": "d",
 }
@@ -74,7 +72,7 @@ class TestSchema:
     @pytest.mark.spec("req-stackarmor-vdr-config-1")
     def test_every_governed_parameter_is_required_with_the_memos_default(self) -> None:
         declaration = check_declaration(writer.StackarmorEvalCollector)
-        assert declaration.configurable and declaration.schema_version == 1
+        assert declaration.configurable and declaration.schema_version == 2
         schema = writer.StackarmorEvalCollector.CONFIG_SCHEMA
         assert sorted(schema["required"]) == sorted(MEMO)
         assert {k: schema["properties"][k]["default"] for k in MEMO} == MEMO
@@ -85,7 +83,7 @@ class TestSchema:
     @pytest.mark.parametrize(
         "bad",
         [
-            {"u1": 2}, {"u1": 0}, {"theta3": "x"}, {"epss_irv": -0.1}, {"epss_non_irv": 1.5}, {"multi_agency": 2},
+            {"u1": 2}, {"u1": 0}, {"theta3": "x"}, {"multi_agency": 2}, {"epss_irv": 0.2}, {"epss_non_irv": 0.55},
             {"fedramp_class": "e"}, {"impact_weights": {"none": 0, "low": 0.2}},
             {"requirement_weights": {"low": 0, "medium": 1, "high": 1.5}}, {"extra": 1},
         ],
@@ -97,7 +95,7 @@ class TestSchema:
     @pytest.mark.spec("req-stackarmor-vdr-search-25")
     def test_the_class_in_upper_case_is_valid_at_the_same_version(self) -> None:
         declaration = check_declaration(writer.StackarmorEvalCollector)
-        assert declaration.schema_version == 1
+        assert declaration.schema_version == 2  # raised by config-6 (the EPSS thresholds), not by the class
         assert validation_errors(declaration, settings(fedramp_class="C")) == []
         assert validation_errors(declaration, settings(fedramp_class="E"))
         assert pain.fedramp_class_of("C") == "c" and pain.fedramp_class_of("cc") == "cc"
@@ -154,8 +152,11 @@ class TestTheRunUsesItsSettings:
         history = type(config).history.filter(entity_id=config.entity_id).order_by("-history_id").first()
         version = Entity.objects.get(pk=config.entity_id).version
         assert f"Config {config.entity_id} rev {history.history_id} v{version}:" in evaluation.rationale
-        assert "impact N/L/H 0/0.22/0.56, requirement L/M/H 0.5/1/1.5, u1 0.28, u2 0.56, theta3 0.933" in evaluation.rationale
-        assert "EPSS IRV/non-IRV 0.2/0.55, m default 1, class d." in evaluation.rationale
+        assert (
+            "impact N/L/H 0/0.22/0.56, requirement L/M/H 0.5/1/1.5, u1 0.28, u2 0.56, theta3 0.933, m default 1, class d."
+            in evaluation.rationale
+        )
+        assert "EPSS" not in evaluation.rationale
         assert recorded_configuration(evaluation) == (str(config.entity_id), version)
         assert config_edges(evaluation) == 0
 
@@ -211,11 +212,11 @@ class TestSearchDefaults:
     @pytest.mark.spec("req-stackarmor-vdr-config-4")
     def test_the_search_and_the_stored_result_agree(self, collectors: Any) -> None:
         Estate(kev=False, epss=0.3).stamp(archetype="app_tier")
-        collectors.reconfigure(collectors.configuration, settings(multi_agency=0, epss_irv=0.5))
+        collectors.reconfigure(collectors.configuration, settings(multi_agency=0))
         collectors.expose()
         collectors.evaluate()
         (row,) = search()["rows"]
-        assert (only().pain, only().likely_exploitable) == (row["pain"], row["lev"]) == ("N3", False)
+        assert only().pain == row["pain"] == "N3"
 
     @pytest.mark.spec("req-stackarmor-vdr-config-4")
     def test_with_no_configuration_the_search_uses_the_memo_and_says_so(self) -> None:
@@ -317,3 +318,28 @@ class TestSearchRole:
             assert out["info"]["parameters"]["id"] == configuration, name
             assert set(out["info"]["parameters"]) == {"source", "id", "version"}, name
             assert "memo_defaults" not in out["warnings"], name
+
+
+class TestMigration:
+    V1 = {**MEMO, "epss_irv": 0.20, "epss_non_irv": 0.55}
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-6")
+    def test_version_1_drops_the_epss_thresholds_and_keeps_the_rest(self) -> None:
+        assert_migrates(writer.StackarmorEvalCollector, self.V1, MEMO)
+        assert_migrates(writer.StackarmorEvalCollector, settings(multi_agency=0), settings(multi_agency=0))
+
+    @pytest.mark.spec("req-stackarmor-vdr-config-6")
+    def test_a_version_1_configuration_is_migrated_when_a_run_reads_it(self, collectors: Any) -> None:
+        from tap_cares.models import RunConfiguration
+
+        Estate(kev=True).stamp(archetype="app_tier")
+        collectors.expose()
+        config = collectors.configuration
+        RunConfiguration.objects.filter(entity_id=config.entity_id).update(  # type: ignore[misc]
+            settings=settings(multi_agency=0, epss_irv=0.3, epss_non_irv=0.6), schema_version=1
+        )
+        collectors.evaluate()
+        stored = RunConfiguration.objects.get(entity_id=config.entity_id)
+        assert stored.schema_version == 2
+        assert stored.settings == settings(multi_agency=0)
+        assert only().pain == "N3"  # computed with the migrated settings
