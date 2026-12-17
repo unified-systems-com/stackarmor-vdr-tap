@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.11](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.10...v0.9.11) (2026-12-17)
+
+
+### Features
+
+* ship an opt-in pages bundle of the plugin's Search records and finding page ([eb9e3b6](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/eb9e3b610d96460dfd1b1ef2287afceb8b7309db))
+* ship an opt-in pages bundle of the plugin's Search records and finding page ([b13ab22](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/b13ab22f45628ce3c48b4660687b6b20394fc6cc))
+
+
+### Bug Fixes
+
+* accept fedramp_class in upper case ([aa165d1](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/aa165d1b3a1bf49cb67e81a1453f10fe0067abc9))
+* accept fedramp_class in upper case ([e91fcce](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/e91fcce6907d8896aaf8d63549f8518e07ab0d75))
+* sort the pages bundle test's imports ([5703109](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/57031091ccf841ae4e5d1a02e504b797015b165a))
+
 ## [0.9.10](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.9...v0.9.10) (2026-12-17)
 
 
