@@ -1,5 +1,6 @@
-"""Rulings reach the `stackarmor-pain` row (SAV-5, stackarmor-vdr-tap#65; `req-stackarmor-vdr-search-18` to `-21`,
-`req-stackarmor-vdr-summary-5`, `req-stackarmor-vdr-finding-14`).
+"""Rulings and the records behind LEV and IRV reach the `stackarmor-pain` row (SAV-5, stackarmor-vdr-tap#65;
+`req-stackarmor-vdr-search-18` to `-21`, `req-stackarmor-vdr-exposure-5`, `req-stackarmor-vdr-summary-5`,
+`req-stackarmor-vdr-finding-14`).
 
 Each test builds, through the service layer, the issue's invented estate: package openssl-libs 3.0.0-1.example on
 host-1.example (192.0.2.10), CVE-2099-0003, KEV false, EPSS 0.01, a finding F found on the host, and a compliance_core
@@ -21,15 +22,16 @@ import tap_plugin.computing_core.models as computing  # noqa: F401 - trigger mod
 import tap_plugin.fedramp_20x_vdr as base_package
 import tap_plugin.fedramp_20x_vdr.models as vdr
 import tap_plugin.stackarmor_vdr.models as sa  # noqa: F401 - trigger model registration
+from tap_plugin.fedramp_20x_vdr.analysis import factor_sources
 from tap_plugin.fedramp_20x_vdr.report import records
 from tap_plugin.stackarmor_vdr import rulings
 from tap_plugin.stackarmor_vdr.searches import pain
 
 from tap_grid.grift import grift_import
 from tap_grid.models import Entity
-from tap_grid.services import create_edge, create_node
+from tap_grid.services import create_edge
 
-from .test_pain_search import FINDING, FOUND_ON, HHH, HOST_EDGE, VULN, C, _edge, _node
+from .test_pain_search import FINDING, FOUND_ON, HHH, HOST_EDGE, VULN, C, _edge, _node, record
 
 PACKAGE = Path(pain.__file__).parents[1]
 SEEDS = (
@@ -227,16 +229,13 @@ class TestMitigationShown:
         )
 
     @pytest.mark.spec("req-stackarmor-vdr-search-19")
-    def test_a_mitigation_with_a_backed_n0_is_full_as_in_the_report(self) -> None:
+    @pytest.mark.parametrize("backed_pain", [None, "N0", "N2"])
+    def test_a_mitigation_is_partial_whatever_the_pain_as_in_the_report(self, backed_pain: str | None) -> None:
+        """Q200: no backed PAIN, N0 included, makes a `mitigated` exception a full mitigation, here or in the report."""
         assert (
-            rulings.ruling("mitigated", None, "N0")
-            == records.FULLY_MITIGATED
-            == report_disposition("mitigated", None, "N0")
-        )
-        assert (
-            rulings.ruling("mitigated", None, "N2")
+            rulings.ruling("mitigated", None)
             == records.PARTIALLY_MITIGATED
-            == report_disposition("mitigated", None, "N2")
+            == report_disposition("mitigated", None, backed_pain)
         )
 
 
@@ -254,7 +253,7 @@ class TestAgreesWithTheReport:
     def test_every_kind_justification_and_backed_pain_names_the_reports_disposition(
         self, kind: str, justification: str | None, backed_pain: str | None
     ) -> None:
-        assert rulings.ruling(kind, justification, backed_pain) == report_disposition(kind, justification, backed_pain)
+        assert rulings.ruling(kind, justification) == report_disposition(kind, justification, backed_pain)
 
 
 class TestSummary:
@@ -268,41 +267,42 @@ class TestSummary:
         assert (assumptions["rows"], assumptions["settled"]) == (2, 1)
 
 
-class TestEvidenceNamed:
-    @staticmethod
-    def evidenced(estate: Estate, collectors: Any) -> tuple[Entity, Entity]:
-        """A person's `max` evaluation E of F's exposure backing LEV false with evidence E-1, which F also cites."""
+class TestRecordsNamed:
+    @pytest.mark.spec("req-stackarmor-vdr-search-20")
+    @pytest.mark.spec("req-stackarmor-vdr-exposure-5")
+    def test_the_deciding_records_and_analyzers_are_named(self, collectors: Any) -> None:
+        """A person's exposure-level `false` beats the kev_epss record (Q202b); a host-level reachability `false` decides
+        IRV. The row's LEV and IRV are the base's resolutions, and it names the records and analyzers behind each."""
+        estate = Estate()
         collectors.expose()
         (exposure,) = vdr.VdrExposure.objects.live()
-        made = create_node(vdr.VdrEvaluation.ENTITY_TYPE, {
-            **{f: getattr(exposure, f) for f in EXPOSURE_KEY}, "scheme": "max", "likely_exploitable": False,
-            "evaluator": "reviewer@example.com", "evaluated_at": datetime.datetime.now(UTC).isoformat(),
-        })  # fmt: skip
-        assert made.success, made.errors
-        evaluation = Entity.objects.get(pk=made.entity_id)
-        create_edge(evaluation, Entity.objects.get(pk=exposure.entity_id), EVALUATES)
-        proof = _node(f"{CC}evidence", {"source": "t", "source_key": "E-1", "name": "E-1", "kind": "screenshot"})
-        create_edge(evaluation, proof, "CITES_FACTOR_EVIDENCE__fedramp_20x_vdr",
-                    {"factor": "likely_exploitable", "basis": "code_not_reachable"})  # fmt: skip
-        create_edge(estate.f, proof, "CITES_COMPLIANCE_EVIDENCE__compliance_core", {"support_kind": "informational"})
-        return evaluation, proof
-
-    @pytest.mark.spec("req-stackarmor-vdr-search-20")
-    def test_v3_an_evidence_decided_row_names_the_evidence_and_its_evaluation(self, collectors: Any) -> None:
-        estate = Estate()
-        evaluation, proof = self.evidenced(estate, collectors)
+        target = Entity.objects.get(pk=exposure.entity_id)
+        record("exploitability", target, "ANALYZES_EXPOSURE__fedramp_20x_vdr", analyzer="kev_epss", value=True)
+        person = record(
+            "exploitability", target, "ANALYZES_EXPOSURE__fedramp_20x_vdr", analyzer="person:alice", value=False
+        )
+        host = record("reachability", estate.host, "ANALYZES_HOST__fedramp_20x_vdr", analyzer="scanner-x", value=False)
         row = one()
-        assert (row["lev"], row["lev_basis"]) == (False, "evidence")
-        assert row["lev_evaluation_id"] == str(evaluation.pk)
-        assert row["lev_evaluator"] == "reviewer@example.com" and row["lev_evaluated_at"] is not None
-        assert row["lev_evidence_ids"] == [str(proof.pk)]
+        sources = factor_sources([str(exposure.entity_id)], scheme="stackarmor")[str(exposure.entity_id)]
+        assert (row["lev"], row["irv"]) == (False, False)
+        assert (sources["likely_exploitable"]["value"], sources["internet_reachable"]["value"]) == (False, False)
+        assert row["lev_basis"] == "record"
+        assert (row["lev_level"], row["lev_record_ids"], row["lev_analyzers"]) == (
+            "exposure", [str(person.pk)], ["person:alice"],
+        )  # fmt: skip
+        assert (row["irv_level"], row["irv_record_ids"], row["irv_analyzers"]) == ("host", [str(host.pk)], ["scanner-x"])
+        assert row["column"] == "nlev"
 
     @pytest.mark.spec("req-stackarmor-vdr-search-20")
-    def test_a_row_not_decided_by_evidence_names_none(self) -> None:
+    @pytest.mark.spec("req-stackarmor-vdr-exposure-5")
+    def test_a_row_no_record_decided_reads_the_worst_case_and_names_none(self, collectors: Any) -> None:
+        """KEV false and EPSS 0.01 are on the vulnerability, but the method no longer reads them (Q201a): with no
+        record, LEV and IRV are true, `unanalyzed`."""
         Estate()
+        collectors.expose()
         row = one()
-        assert row["lev_basis"] == "observed"  # KEV false and EPSS 0.01 both read
-        assert [row[f] for f in rulings.LEV_EVIDENCE_FIELDS] == [None] * 4
+        assert (row["lev"], row["irv"], row["lev_basis"]) == (True, True, "unanalyzed")
+        assert [row[f] for f in pain.RECORD_FIELDS] == [None] * 6
 
     @pytest.mark.spec("req-stackarmor-vdr-finding-14")
     def test_the_walkthrough_says_why_a_settled_row_has_no_deadline(self) -> None:

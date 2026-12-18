@@ -20,12 +20,13 @@ from __future__ import annotations
 
 import copy
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
 from tap_plugin.compliance_core.models.compliance_vulnerability import ComplianceVulnerability
+from tap_plugin.fedramp_20x_vdr.analysis import factor_sources
 from tap_plugin.fedramp_20x_vdr.deadlines import deadline_hours
-from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors
 from tap_plugin.fedramp_20x_vdr.exposures import open_exposure_rows
 from tap_plugin.fedramp_20x_vdr.levels import exposure_column, reduce_profiles
 from tap_plugin.fedramp_20x_vdr.searches.reach import reach_rows
@@ -35,7 +36,6 @@ from tap_grid.gryphon import read_scope
 from tap_grid.models import Search
 
 from .. import rulings
-from ..exposure import likely_exploitable_basis
 from ..impact import parse_impact
 from ..models.archetype import Archetype
 from ..models.asset_profile import AssetProfile
@@ -79,18 +79,10 @@ INPUT_SCHEMA: dict[str, Any] = {
             "default": 0.933,
             "description": "S below this is Disruptive, at or above it Debilitating.",
         },
-        "epss_irv": {**_NUMBER, "default": 0.20, "description": "EPSS threshold for an internet-reachable row."},
-        "epss_non_irv": {**_NUMBER, "default": 0.55, "description": "EPSS threshold for a row that is not."},
         "multi_agency": {"type": "integer", "enum": [0, 1], "default": 1, "description": "The affected-agency flag m."},
         # Q209c: upper case is accepted and read as lower case (`fedramp_class_of`).
         "fedramp_class": {"type": "string", "enum": ["a", "b", "c", "d", "A", "B", "C", "D"], "default": "d"},
         "scheme": {"type": "string", "minLength": 1, "default": "stackarmor", "description": "Stamp scheme to read."},
-        "evaluation_scheme": {
-            "type": "string",
-            "minLength": 1,
-            "default": "max",
-            "description": "Evaluation scheme to read.",
-        },
         "entity_id": {
             "type": "string",
             "description": "One finding (stackarmor-pain) or one node (stackarmor-assets).",
@@ -106,8 +98,8 @@ INPUT_SCHEMA: dict[str, Any] = {
 }
 
 _UNSTAMPED = (None, None, None)
-#: What `backed_factors` says of an exposure that has no evaluation, or of a row with no exposure yet: nothing is backed.
-NO_FACTORS: dict[str, Any] = {"likely_exploitable": None, "internet_reachable": None, "pain": None}
+#: The scheme the method writes (George, 2026-11-29); the scheme `factor_sources` is asked under.
+METHOD_SCHEME = "stackarmor"
 
 #: The names of the method's seeded policy records (`stackarmor_vdr__method_policy`, `req-stackarmor-vdr-policy`), one
 #: per documented default. A row that used a default names it in its provenance, and the method writer cites the record.
@@ -116,7 +108,6 @@ DEFAULT_UNCLASSIFIED = "unclassified_is_high"
 UNCLASSIFIED_SOURCES = ("default", "empty-stamp")
 DEFAULT_MISSING_VECTOR = "missing_vector_is_high"
 DEFAULT_AGENCY_FLAG = "unstated_agency_flag_is_one"
-DEFAULT_UNOBSERVED_LEV = "unobserved_is_likely_exploitable"
 
 
 #: The method's governed parameters: the method writer's configuration settings (`req-stackarmor-vdr-config`) and the
@@ -127,8 +118,6 @@ GOVERNED = (
     "u1",
     "u2",
     "theta3",
-    "epss_irv",
-    "epss_non_irv",
     "multi_agency",
     "fedramp_class",
 )
@@ -407,42 +396,86 @@ def exposure_ids_of(reach: list[dict[str, Any]], *, entity_id: str | None, db_al
     return out
 
 
+#: `deadline(fedramp_class, level, column) -> hours | None`, as `deadline_reader` gives it.
+Deadline = Callable[[str, str, str], "int | None"]
+#: The row fields that name the records behind LEV and IRV (`req-stackarmor-vdr-search-20`), each null when no record
+#: decided the value.
+RECORD_FIELDS = ("lev_level", "lev_record_ids", "lev_analyzers", "irv_level", "irv_record_ids", "irv_analyzers")
+
+
 def pain_rows(p: dict[str, Any], *, db_alias: str) -> list[dict[str, Any]]:
     """Every scored row for already-defaulted inputs `p`; the one computation both Search runners share.
 
-    The backed factors (the evidence override of LEV, and IRV) are read per exposure from the evaluations of
-    ``evaluation_scheme``; each row carries its ``exposure_id``, null while the exposure collector has not kept it.
-    Then what was decided about the finding reaches the row (`rulings`): the exception that covers it, and the
-    evaluation and evidence behind an evidence-backed LEV.
+    PAIN is the method's (`score_rows`). LEV and IRV are the base's resolutions of the analysis records for the row's
+    open exposure (`factor_sources`, `req-stackarmor-vdr-search-16`), each `None` read as true; each row carries its
+    ``exposure_id``, null while the exposure collector has not kept it, and such a row reads both as true. Then what was
+    decided about the finding reaches the row (`rulings`): the exception that covers it.
     """
     reach = reach_rows({"entity_id": p["entity_id"]} if p.get("entity_id") else {}, db_alias=db_alias)
     exposure_of = exposure_ids_of(reach, entity_id=p.get("entity_id"), db_alias=db_alias)
     exposure_ids = [exposure_of.get(_row_key(r)) for r in reach]
-    backed = backed_factors(sorted({x for x in exposure_ids if x}), scheme=p["evaluation_scheme"], db_alias=db_alias)
-    factors = [backed.get(x, NO_FACTORS) if x else NO_FACTORS for x in exposure_ids]
-    scored = score_rows(reach, p, factors=factors, db_alias=db_alias)
+    sources = factor_sources(sorted({x for x in exposure_ids if x}), scheme=METHOD_SCHEME, db_alias=db_alias)
+    scored = score_rows(reach, p, db_alias=db_alias)
     covering = rulings.covering_exceptions(
         {r["finding_id"] for r in reach}, entity_id=p.get("entity_id"), db_alias=db_alias
     )
-    evidenced = rulings.lev_evidence(
-        {
-            x: (row["finding_id"], row["lev"])
-            for (row, provenance), x in zip(scored, exposure_ids, strict=True)
-            if x and provenance["lev_basis"] == "evidence"
-        },
-        p["evaluation_scheme"],
-        db_alias=db_alias,
-    )
+    deadline = deadline_reader(db_alias=db_alias)
     out: list[dict[str, Any]] = []
-    for (row, provenance), exposure_id, backed_row in zip(scored, exposure_ids, factors, strict=True):
+    for (row, _provenance), exposure_id in zip(scored, exposure_ids, strict=True):
         row["exposure_id"] = exposure_id
-        row["lev_basis"] = provenance["lev_basis"]
-        row.update(dict.fromkeys(rulings.LEV_EVIDENCE_FIELDS))
-        if provenance["lev_basis"] == "evidence" and exposure_id in evidenced:
-            row.update(evidenced[exposure_id])
-        rulings.apply_ruling(row, covering.get(str(row["finding_id"])), backed_row["pain"])
+        place_row(row, sources.get(exposure_id) if exposure_id else None, deadline)
+        rulings.apply_ruling(row, covering.get(str(row["finding_id"])))
         out.append(row)
     return out
+
+
+def _record_fields(prefix: str, source: dict[str, Any] | None) -> dict[str, Any]:
+    """`<prefix>_level`, `_record_ids` and `_analyzers` of one factor's source; all null when no record decided it."""
+    if source is None or source.get("value") is None:
+        return {f"{prefix}_level": None, f"{prefix}_record_ids": None, f"{prefix}_analyzers": None}
+    return {
+        f"{prefix}_level": source["level"],
+        f"{prefix}_record_ids": list(source["record_ids"]),
+        f"{prefix}_analyzers": list(source["analyzers"]),
+    }
+
+
+def deadline_reader(*, db_alias: str) -> Deadline:
+    """`deadline(fedramp_class, level, column) -> hours | None`, reading each distinct cell once per call
+    (`req-stackarmor-vdr-search-17`).
+
+    The deadline depends only on (class, level, column), so it is read once per distinct cell in this call, not once per
+    row: at most a few dozen reads where a production grid has tens of thousands of rows. The memo lives only as long as
+    the reader, so an edited timeframe row is read fresh by the next call (no process-lifetime cache).
+    """
+    deadlines: dict[tuple[str, str, str], int | None] = {}
+
+    def deadline(fedramp_class: str, level: str, column: str) -> int | None:
+        cell = (fedramp_class, level, column)
+        if cell not in deadlines:
+            deadlines[cell] = deadline_hours(fedramp_class, level, column, db_alias=db_alias)
+        return deadlines[cell]
+
+    return deadline
+
+
+def place_row(row: dict[str, Any], sources: dict[str, Any] | None, deadline: Deadline) -> None:
+    """Fill a scored row's LEV, IRV, exposure column and deadline from its exposure's ``sources`` (`factor_sources`).
+
+    LEV and IRV are the base's (`req-stackarmor-vdr-exposure-5`): the resolution's value, `None` (no record, or no
+    exposure yet) read as true. `lev_basis` is `record` when a record decided LEV, else `unanalyzed`.
+    """
+    lev_source = (sources or {}).get("likely_exploitable")
+    irv_source = (sources or {}).get("internet_reachable")
+    lev_value = lev_source.get("value") if lev_source else None
+    irv_value = irv_source.get("value") if irv_source else None
+    row["lev"] = lev_value is not False
+    row["lev_basis"] = "record" if lev_value is not None else "unanalyzed"
+    row.update(_record_fields("lev", lev_source))
+    row["irv"] = irv_value is not False
+    row.update(_record_fields("irv", irv_source))
+    row["column"] = exposure_column(lev_value, irv_value)
+    row["deadline_hours"] = deadline(row["fedramp_class"], row["pain"], row["column"])
 
 
 def host_groups(host_ids: set[str], *, db_alias: str) -> dict[str, set[str]]:
@@ -460,14 +493,14 @@ def host_groups(host_ids: set[str], *, db_alias: str) -> dict[str, set[str]]:
 
 
 def score_rows(
-    reach: list[dict[str, Any]], p: dict[str, Any], *, factors: list[dict[str, Any]], db_alias: str
+    reach: list[dict[str, Any]], p: dict[str, Any], *, db_alias: str
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """Score reach-shaped rows under inputs `p`, with each row's backed factors; `(row, provenance)` per row.
+    """Score reach-shaped rows under inputs `p`: the PAIN of each, `(row, provenance)` per row.
 
-    The provenance is what the method writer cites (`req-stackarmor-vdr-method-writer-4`): ``inputs`` (the entity ids of
-    the stamps and archetypes read, and of the vulnerability when it exists), ``defaults`` (the names of the documented
-    defaults the PAIN used), ``lev_basis`` (what decided LEV, `exposure.likely_exploitable_basis`), ``lev_default`` (the
-    default LEV used, if any) and ``irv_backed`` (IRV came from a backed factor and set the EPSS threshold).
+    The method computes PAIN only (Q201a); `place_row` adds the base's LEV and IRV, the column and the deadline to a
+    Search row. The provenance is what the method writer cites (`req-stackarmor-vdr-method-writer-4`): ``inputs`` (the
+    entity ids of the stamps and archetypes read), ``vuln`` (the vulnerability, when it exists) and ``defaults`` (the
+    names of the documented defaults the PAIN used).
     """
     # A program owner's stamps are read even when its row's `programs` no longer names it (an exposure the reach dropped):
     # otherwise its row would fall to the host or group level and a weaker stamp there could decide it.
@@ -503,19 +536,8 @@ def score_rows(
     types = _entity_types(
         {x for r in reach for x in (r["owner_id"], r["component_id"], r["container_id"]) if x}, db_alias=db_alias
     )
-    # The deadline depends only on (class, level, column), so it is read once per distinct cell in this call, not once
-    # per row: at most a few dozen reads where a production grid has tens of thousands of rows. The memo lives only as
-    # long as this call, so an edited timeframe row is read fresh by the next call (no process-lifetime cache).
-    deadlines: dict[tuple[str, str, str], int | None] = {}
-
-    def deadline(fedramp_class: str, level: str, column: str) -> int | None:
-        cell = (fedramp_class, level, column)
-        if cell not in deadlines:
-            deadlines[cell] = deadline_hours(fedramp_class, level, column, db_alias=db_alias)
-        return deadlines[cell]
-
     rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    for r, backed in zip(reach, factors, strict=True):
+    for r in reach:
         defaults: set[str] = set()
         host = str(r["host_id"]) if r.get("host_id") else None
         involved_programs = [r["owner_id"]] if r["owner_kind"] == "program" else [prog["id"] for prog in r["programs"]]
@@ -577,16 +599,6 @@ def score_rows(
             u2=p["u2"],
             theta3=p["theta3"],
         )
-        irv = backed["internet_reachable"] is not False
-        lev, lev_basis = likely_exploitable_basis(
-            backed["likely_exploitable"],
-            getattr(vuln, "kev", None),
-            getattr(vuln, "epss_score", None),
-            internet_reachable=irv,
-            epss_irv=p["epss_irv"],
-            epss_non_irv=p["epss_non_irv"],
-        )
-        column = exposure_column(lev, backed["internet_reachable"])
         inputs = {x for prog in involved for x in cited.get(prog, ())}
         profiles = sorted({x for target in involved for x in stamps_of.get(target, ())})
         row = {
@@ -632,20 +644,13 @@ def score_rows(
             "multi_agency_source": multi_agency_source,
             "pain": result.pain,
             "pain_rank": int(result.pain[1:]),
-            "lev": lev,
-            "irv": irv,
-            "column": column,
             "fedramp_class": p["fedramp_class"],
             "uncapped": True,  # the intended-use ceiling is not applied (`req-stackarmor-vdr-search-15`)
-            "deadline_hours": deadline(p["fedramp_class"], result.pain, column),
         }
         provenance = {
             "inputs": inputs,
             "vuln": str(vuln.entity_id) if vuln is not None else None,
             "defaults": defaults,
-            "lev_basis": lev_basis,
-            "lev_default": DEFAULT_UNOBSERVED_LEV if lev_basis == "unobserved" else None,
-            "irv_backed": backed["internet_reachable"] is not None,
         }
         rows.append((row, provenance))
     return rows

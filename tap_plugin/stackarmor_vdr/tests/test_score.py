@@ -1,4 +1,4 @@
-"""The pure score, impact and exposure modules (`req-stackarmor-vdr-score`, `-impact`, `-exposure`)."""
+"""The pure score and impact modules (`req-stackarmor-vdr-score`, `-impact`) and the parameter domain (`-search-14`)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from tap_plugin.stackarmor_vdr import exposure, impact, score
+from tap_plugin.stackarmor_vdr import impact, score
 
 PACKAGE = Path(__file__).resolve().parents[1]
 IMPACT_W = {"none": 0, "low": 0.22, "high": 0.56}
@@ -133,35 +133,6 @@ class TestImpact:
         assert (got.vector, got.source) == (("high", "high", "high"), "assumed")
 
 
-class TestExposure:
-    KW = {"epss_irv": 0.20, "epss_non_irv": 0.55}
-
-    @pytest.mark.spec("req-stackarmor-vdr-exposure-1")
-    @pytest.mark.parametrize(
-        ("kev", "epss", "irv", "expected"),
-        [
-            (True, 0.0, True, True),
-            (False, 0.20, True, True),
-            (False, 0.19, True, False),
-            (False, 0.54, False, False),
-            (False, 0.55, False, True),
-            (None, None, True, True),
-            (False, None, True, True),
-            (None, 0.01, False, True),
-        ],
-    )
-    def test_kev_or_epss(self, kev: bool | None, epss: float | None, irv: bool, expected: bool) -> None:
-        assert exposure.likely_exploitable(None, kev, epss, internet_reachable=irv, **self.KW) is expected
-
-    @pytest.mark.spec("req-stackarmor-vdr-exposure-3")
-    @pytest.mark.parametrize("backed", [True, False])
-    def test_an_evidenced_factor_overrides_both_ways(self, backed: bool) -> None:
-        kev = not backed
-        assert (
-            exposure.likely_exploitable(backed, kev, 0.99 if kev else 0.0, internet_reachable=True, **self.KW) is backed
-        )
-
-
 class TestMalformedVectors:
     """The codex review of 2026-10-25: a string that only looks like a vector must never lower PAIN."""
 
@@ -195,7 +166,7 @@ class TestPolicyDomain:
     GOOD = {
         "impact_weights": {"none": 0, "low": 0.22, "high": 0.56},
         "requirement_weights": {"low": 0.5, "medium": 1.0, "high": 1.5},
-        "u1": 0.28, "u2": 0.56, "theta3": 0.933, "epss_irv": 0.2, "epss_non_irv": 0.55,
+        "u1": 0.28, "u2": 0.56, "theta3": 0.933,
     }  # fmt: skip
 
     @pytest.mark.spec("req-stackarmor-vdr-search-14")
@@ -217,7 +188,6 @@ class TestPolicyDomain:
             {"u2": 0.999},  # above D_H
             {"theta3": 0},
             {"theta3": 1.2},
-            {"epss_irv": 1.5},
         ],
     )
     def test_outside_the_domain_is_refused(self, change: dict) -> None:

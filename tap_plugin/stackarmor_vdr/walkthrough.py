@@ -83,11 +83,10 @@ def _assumptions(row: dict[str, Any], extra: dict[str, Any]) -> list[tuple[str, 
         out.append(("the impact", "no readable CVSS vector counts as High on all three"))
     if row["multi_agency_source"] == "assumed":
         out.append(("the agency flag", "the input default, not a stamp"))
-    vuln = extra["vuln"]
-    if vuln["kev"] is None or vuln["epss"] is None:
-        out.append(("likelihood", "a missing KEV or EPSS reading counts as likely exploitable"))
-    if extra["factors"]["internet_reachable"] is None:
-        out.append(("reachability", "no evidence, so internet-reachable"))
+    if row["lev_basis"] == "unanalyzed":
+        out.append(("likelihood", "no likely-exploitability record, so likely exploitable"))
+    if row["irv_level"] is None:
+        out.append(("reachability", "no reachability record, so internet-reachable"))
     out.append(("the class", "the FedRAMP class is the Search input, not read from the system"))
     return out
 
@@ -113,9 +112,16 @@ def _setters(programs: list[dict[str, Any]], reduced: tuple[str, str, str]) -> l
     return out
 
 
+def _decided_by(row: dict[str, Any], prefix: str) -> str:
+    """Who decided a factor, in words: the analyzers of the deciding records and their level, or that none did."""
+    if row[f"{prefix}_level"] is None:
+        return "no record"
+    return f"{', '.join(row[f'{prefix}_analyzers'] or [])} at the {row[f'{prefix}_level']} level"
+
+
 def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
     """`{"breakdown": [...], "steps": [...]}` for one `stackarmor-pain` row."""
-    vuln, programs, factors = extra["vuln"], extra["programs"], extra["factors"]
+    vuln, programs = extra["vuln"], extra["programs"]
     iw, rw = params["impact_weights"], params["requirement_weights"]
     ceiling = d_h(iw, rw)
     impact = (row["c"], row["i"], row["a"])
@@ -134,8 +140,9 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
     profile_assumed = row["classification"] == "unclassified"
     impact_assumed = row["impact_source"] == "assumed"
     agency_assumed = row["multi_agency_source"] == "assumed"
-    lev_assumed = vuln["kev"] is None or vuln["epss"] is None
-    irv_assumed = factors["internet_reachable"] is None
+    # LEV and IRV are the base's resolutions (Q201a); with no record deciding one, it is the worst case, assumed.
+    lev_assumed = row["lev_basis"] == "unanalyzed"
+    irv_assumed = row["irv_level"] is None
     # A row a ruling settled has no remediation deadline (`req-stackarmor-vdr-search-18`); say why, not "no timeframe".
     settled = row.get("open_work") is False
     hours = f"none (ruled {row['ruling']})" if settled else _hours_text(row["deadline_hours"], row["pain"])
@@ -237,11 +244,13 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
     step(
         "Likely Exploitable",
         f"Likely exploitable is {yes} and the finding is {reach}, so it sits in the {row['column']} column.",
-        f"A finding is likely exploitable when the CVE is on the CISA KEV list, or its EPSS reading is at or above {params['epss_irv']} when internet-reachable or {params['epss_non_irv']} when not; an absent reading counts as likely ({MEMO}, section 9). Evidence in an evaluation overrides this either way. That override is a local choice: the memo reads KEV or EPSS only.",
+        f"Likely exploitable and internet-reachable are not this method's own: they are what analyzers recorded about the exposure, or about its program, container or host, resolved by fedramp_20x_vdr. The most specific level with a record decides, and at that level a yes wins. fedramp_20x_vdr's KEV and EPSS action is one such analyzer: it records likely exploitable when the CVE is on the CISA KEV list or its EPSS reading is at or above the threshold its own configuration sets for the finding's reachability ({MEMO}, section 9), and it records nothing when a reading is absent. A person's or another analyzer's record beats it, which is a local choice: the memo reads KEV or EPSS only. With no record, the finding counts as likely exploitable and internet-reachable, the worst case.",
         [_item("KEV", {True: "yes", False: "no", None: "not observed"}[vuln["kev"]], vuln["kev"] is None),
          _item("EPSS", "not observed" if vuln["epss"] is None else vuln["epss"], vuln["epss"] is None),
-         _item("Evidenced exploitable", {True: "yes", False: "no", None: "no evidence"}[factors["likely_exploitable"]]),
-         _item("Evidenced reachable", {True: "yes", False: "no", None: "no evidence"}[factors["internet_reachable"]], irv_assumed)],
+         _item("Exploitability decided by", _decided_by(row, "lev"), lev_assumed),
+         _item("Exploitability records", ", ".join(row["lev_record_ids"] or []) or "none", lev_assumed),
+         _item("Reachability decided by", _decided_by(row, "irv"), irv_assumed),
+         _item("Reachability records", ", ".join(row["irv_record_ids"] or []) or "none", irv_assumed)],
         [_item("Likely exploitable", yes, lev_assumed), _item("Internet-reachable", "yes" if row["irv"] else "no", irv_assumed), _item("Column", row["column"], lev_assumed or irv_assumed)],
     )  # fmt: skip
     step(
@@ -258,7 +267,7 @@ def build(row: dict[str, Any], extra: dict[str, Any], params: dict[str, Any]) ->
         "What Is Assumed",
         (f"{'One value rests' if len(assumed_list) == 1 else f'{len(assumed_list)} values rest'} on a default: " + ", ".join(a for a, _ in assumed_list) + ". The result is uncapped: no intended-use ceiling is applied.")
         if assumed_list else "Nothing here rests on a default. The result is still uncapped: the intended-use ceiling is not applied.",
-        "An assumed value is the conservative one, never a guess in the safe direction. The intended-use ceiling, the mitigation ladder and per-finding agency scope are not implemented, so a fully stamped row is the memo's compatibility result, not an agency-specific derivation. Local choices: an evidence-backed 'not exploitable' overrides KEV; the agency flag is stamped per program.",
+        "An assumed value is the conservative one, never a guess in the safe direction. The intended-use ceiling, the mitigation ladder and per-finding agency scope are not implemented, so a fully stamped row is the memo's compatibility result, not an agency-specific derivation. Local choices: a person's or another analyzer's 'not exploitable' record overrides KEV and EPSS; the agency flag is stamped per program.",
         [_item(a, why, True) for a, why in assumed_list] or [_item("Assumed", "nothing")],
         [_item("Uncapped", "yes", True)],
     )  # fmt: skip

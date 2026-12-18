@@ -1,15 +1,15 @@
 """`stackarmor-finding`: one finding on one component under one owner (or under none), explained step by step (`req-stackarmor-vdr-finding`).
 
 The row is `stackarmor-pain`'s own (`pain_rows`), found by its key, so no number here is computed a second time. What the row
-does not carry (the programs behind a container, the vulnerability's readings, the evidenced factors) is read through the same
-reads `stackarmor-pain` uses, and the words and steps are built by the Django-free `walkthrough`. Rows only; nothing is written.
+does not carry (the programs behind a container, the vulnerability's readings) is read through the same reads
+`stackarmor-pain` uses; the records that decided LEV and IRV are the row's own (`req-stackarmor-vdr-search-20`). The words
+and steps are built by the Django-free `walkthrough`. Rows only; nothing is written.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors
 from tap_plugin.fedramp_20x_vdr.searches.reach import reach_rows
 
 from ..walkthrough import build
@@ -101,13 +101,6 @@ def stackarmor_finding(
     program_ids = [prog["id"] for prog in reach["programs"]]
     resolved = pain.resolve_programs(program_ids, p["scheme"], db_alias=db_alias)
     vuln = pain._vulnerabilities([row["vuln_id"]], db_alias=db_alias).get(row["vuln_id"])  # noqa: SLF001
-    # Backed factors are per exposure (`req-fedramp-20x-vdr-method`); a row with no exposure yet has none backed.
-    exposure_id = row.get("exposure_id")
-    factors = (
-        backed_factors([exposure_id], scheme=p["evaluation_scheme"], db_alias=db_alias)[exposure_id]
-        if exposure_id
-        else dict(pain.NO_FACTORS)
-    )
     extra = {
         "vuln": {
             "title": getattr(vuln, "title", None),
@@ -120,7 +113,6 @@ def stackarmor_finding(
             {"name": prog["name"], "levels": resolved[prog["id"]][0], "source": resolved[prog["id"]][1], "m": resolved[prog["id"]][3]}
             for prog in reach["programs"]
         ],
-        "factors": factors,
     }
     built = build(row, extra, p)
     out = [{"kind": "breakdown", **b} for b in built["breakdown"]] + [{"kind": "step", **s} for s in built["steps"]]

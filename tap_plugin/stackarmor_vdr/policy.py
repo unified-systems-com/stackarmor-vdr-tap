@@ -39,6 +39,3 @@ def validate_policy(p: dict[str, Any]) -> None:
         raise PolicyError(f"u1 and u2 must satisfy 0 < u1 < u2 <= D_H ({ceiling:.6f})")
     if not 0 < theta3 <= 1:
         raise PolicyError("theta3 must satisfy 0 < theta3 <= 1")
-    for key in ("epss_irv", "epss_non_irv"):
-        if not 0 <= _d(p[key]) <= 1:
-            raise PolicyError(f"{key} must be between 0 and 1")

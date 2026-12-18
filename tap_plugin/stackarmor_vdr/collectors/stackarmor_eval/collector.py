@@ -3,25 +3,21 @@
 A derived collector (``req-stackarmor-vdr-method-writer``). Its input is the grid: it reads the open exposures that
 ``fedramp_20x_vdr`` keeps (``open_exposure_rows``), scores each with the method's own maths, exactly as ``stackarmor-pain``
 scores the reach row the exposure stands for (``searches.pain.score_rows``), and writes the end result in the base's one
-shape (``req-fedramp-20x-vdr-method``): ``pain`` (the N-level), ``likely_exploitable`` (LEV), ``evaluator``,
-``evaluated_at`` (the run time) and a short ``rationale``, with the ``EVALUATES_EXPOSURE`` edge and one ``CITES_INPUT``
-edge to each record it computed from, listing the factors that record backs:
+shape (``req-fedramp-20x-vdr-method``): ``pain`` (the N-level), ``evaluator``, ``evaluated_at`` (the run time) and a
+short ``rationale``, with the ``EVALUATES_EXPOSURE`` edge and one ``CITES_INPUT`` edge, listing ``pain``, to each record
+it computed from: the stamps (``asset_profile``) and archetypes it read for the programs involved, and the
+``compliance_vulnerability`` whose CVSS vector gave the impact.
 
-- ``pain``: the stamps (``asset_profile``) and archetypes it read for the programs involved, and the
-  ``compliance_vulnerability`` whose CVSS vector gave the impact;
-- ``likely_exploitable``: the vulnerability whose KEV or EPSS decided it (the same edge as ``pain`` when both use it), and
-  the ``compliance_evidence`` behind the ``max`` evaluation's evidence-backed factor that overrode them (or whose backed
-  reachability set the EPSS threshold).
+It is a PAIN-only method (Q201a): likely exploitability and internet reachability are the base's analysis records, which
+the evaluation does not carry (fedramp_20x_vdr v0.6.0 removed both columns, Q200 and Q202c). KEV and EPSS are read into
+likely exploitability by fedramp_20x_vdr's ``kev_epss_exploitability`` action, under the thresholds in its own run
+configuration.
 
 The documented defaults a value rests on (an unclassified asset is High, a missing vector is High, an unstated agency
-flag is 1, an unobserved KEV or EPSS is likely exploitable) are named, per factor, in the evaluation's
-``method_defaults`` column, and the run configuration in ``run_configuration_id`` and ``run_configuration_version``:
-columns, not edges to the same few nodes from every evaluation (George, Q162). The first run on v0.8.0 rewrites every
-evaluation once and deletes its old ``CITES_METHOD_INPUT`` edges (one per factor, and to the policy records and the
-configuration).
-
-``internet_reachable`` is sent as null: the method reads reachability, it does not compute it, and sending it clears a value
-another writer left (an omitted field would keep it).
+flag is 1) are named in the evaluation's ``method_defaults`` column under ``pain``, and the run configuration in
+``run_configuration_id`` and ``run_configuration_version``: columns, not edges to the same few nodes from every
+evaluation (George, Q162). The first run on v0.8.0 rewrites every evaluation once and deletes its old
+``CITES_METHOD_INPUT`` edges (one per factor, and to the policy records and the configuration).
 
 It is the sole writer of its scheme, so it re-sends an evaluation whenever the result changes (a value, the rationale,
 the cited inputs, a missing edge, or an evaluation made before the exposure last opened, which backs nothing), removes a
@@ -30,12 +26,13 @@ changed emits nothing. It never writes an exposure or an evaluation of another s
 closed exposure as it is.
 
 It is configurable (``req-stackarmor-vdr-config``): its run configuration's settings are the method's governed
-parameters (the weights, the three PAIN thresholds, both EPSS thresholds, the default agency flag and the class), every
-one required, with the memo's values as the schema's defaults. It computes with those settings, never with the Search
-literals; every evaluation records the run configuration that produced it, and the rationale records the
-configuration's id, revision (history id) and version and the values used, so a settings change re-sends every
-evaluation it affects. It reads through ``tap_grid.gryphon.read_scope``, writes through ``submit_grift``, calls no
-outside service and needs no credential.
+parameters (the weights, the three PAIN thresholds, the default agency flag and the class), every one required, with the
+memo's values as the schema's defaults. Version 2 of the schema drops the two EPSS thresholds, which moved to the
+``kev_epss_exploitability`` action (Q201a); a version 1 configuration is migrated by dropping them. It computes with
+those settings, never with the Search literals; every evaluation records the run configuration that produced it, and the
+rationale records the configuration's id, revision (history id) and version and the values used, so a settings change
+re-sends every evaluation it affects. It reads through ``tap_grid.gryphon.read_scope``, writes through ``submit_grift``,
+calls no outside service and needs no credential.
 
 Spec: specs/spec-stackarmor-vdr-v0.md (req-stackarmor-vdr-method-writer, req-stackarmor-vdr-policy).
 """
@@ -47,7 +44,6 @@ import uuid
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors
 from tap_plugin.fedramp_20x_vdr.exposures import evaluation_key, exposure_key, open_exposure_rows
 from tap_plugin.fedramp_20x_vdr.methods import METHOD_INPUT_EDGE, RETIRED_METHOD_INPUT_EDGE, registered_method
 from tap_plugin.fedramp_20x_vdr.models.vdr_evaluation import VdrEvaluation
@@ -59,14 +55,13 @@ from tap_grid.gryphon import read_scope
 
 from ...models.method_policy import MethodPolicy
 from ...policy import PolicyError, validate_policy
-from ...rulings import person_evidence
 from ...searches import pain
 
 if TYPE_CHECKING:
     from tap_cares.run_context import CollectionContext
 
 #: The scheme this method writes (George, 2026-11-29), and the evaluator it registers and writes.
-SCHEME = "stackarmor"
+SCHEME = pain.METHOD_SCHEME
 EVALUATOR = "stackarmor_vdr"
 #: The collector's registration, which `register_method` names.
 COLLECTOR_SCOPE = "stackarmor_vdr"
@@ -90,8 +85,12 @@ POLICY_NAMES = (
     pain.DEFAULT_UNCLASSIFIED,
     pain.DEFAULT_MISSING_VECTOR,
     pain.DEFAULT_AGENCY_FLAG,
-    pain.DEFAULT_UNOBSERVED_LEV,
 )
+#: The one factor the method sets (Q201a).
+FACTOR = "pain"
+#: The run-configuration settings version 2 dropped: the EPSS thresholds moved to fedramp_20x_vdr's
+#: `kev_epss_exploitability` action (Q201a).
+RETIRED_SETTINGS = ("epss_irv", "epss_non_irv")
 
 _SITE_RUN_STARTED = "5a01"
 _SITE_NOT_REGISTERED = "5a02"
@@ -118,7 +117,7 @@ def _settings_schema() -> dict[str, Any]:
 
     impact, requirement = props["impact_weights"]["default"], props["requirement_weights"]["default"]
     return {
-        "$id": "https://github.com/unified-systems-com/stackarmor-vdr-tap/schemas/stackarmor_eval.config.v1.json",
+        "$id": "https://github.com/unified-systems-com/stackarmor-vdr-tap/schemas/stackarmor_eval.config.v2.json",
         "title": "StackArmor VDR evaluations",
         "description": "The stackArmor method's governed parameters (req-stackarmor-vdr-config). The defaults are the "
         "memo's; the memo says they must not be changed after seeing a finding's deadline.",
@@ -160,8 +159,6 @@ def _settings_schema() -> dict[str, Any]:
             "u1": unit("U below this is Minimal (theta1 times D_H).", props["u1"]["default"], exclusive_minimum=True),
             "u2": unit("U below this is Narrow (theta2 times D_H).", props["u2"]["default"], exclusive_minimum=True),
             "theta3": unit("S below this is Disruptive, at or above it Debilitating.", props["theta3"]["default"], exclusive_minimum=True),
-            "epss_irv": unit("EPSS threshold for an internet-reachable exposure.", props["epss_irv"]["default"]),
-            "epss_non_irv": unit("EPSS threshold for one that is not.", props["epss_non_irv"]["default"]),
             "multi_agency": {
                 "type": "integer",
                 "enum": [0, 1],
@@ -183,6 +180,12 @@ def _settings_schema() -> dict[str, Any]:
 #: The memo's value of every setting: what a configuration that states every value explicitly carries by default.
 DEFAULT_SETTINGS: dict[str, Any] = pain.memo_defaults()
 
+
+def _drop_epss_thresholds(settings: dict[str, Any]) -> dict[str, Any]:
+    """Step 1->2: drop `epss_irv` and `epss_non_irv`, which moved to fedramp_20x_vdr's `kev_epss_exploitability` action
+    (Q201a; `req-stackarmor-vdr-config-6`). Pure: every other setting is kept as it is."""
+    return {key: value for key, value in settings.items() if key not in RETIRED_SETTINGS}
+
 Cite = tuple[str, str]  # (target entity id, factor)
 #: A removal: (edge type, evaluation id, target id, factor for the retired per-factor type, else None).
 Removal = tuple[str, str, str, str | None]
@@ -198,8 +201,9 @@ class StackarmorEvalCollector(CollectorBase):
     # The governed parameters, every one required (explicit over silent defaults). No secret. A configurable
     # collector's configurations are an operator's (req-tap-cares-runconfig-seed-guard-2): the editor, the API or a
     # boot profile `configurations` entry, never this plugin's seed.
-    CONFIG_SCHEMA_VERSION: ClassVar[int] = 1
+    CONFIG_SCHEMA_VERSION: ClassVar[int] = 2
     CONFIG_SCHEMA: ClassVar[dict[str, Any]] = _settings_schema()
+    CONFIG_MIGRATIONS: ClassVar[dict[int, Any]] = {2: _drop_epss_thresholds}
     # One run at a time (req-tap-cares-runconfig-concurrency-1): overlapping runs would race the same evaluations.
     OVERLAP_WITHIN_CONFIGURATION = False
     OVERLAP_ACROSS_CONFIGURATIONS = False
@@ -235,14 +239,7 @@ class StackarmorEvalCollector(CollectorBase):
 
         exposures = open_exposure_rows(self.db_alias)
         ids = [x["exposure_id"] for x in exposures]
-        backed = backed_factors(ids, scheme=p["evaluation_scheme"], db_alias=self.db_alias)
-        scored = pain.score_rows(
-            [self._reach_row(x) for x in exposures],
-            p,
-            factors=[backed.get(x, pain.NO_FACTORS) for x in ids],
-            db_alias=self.db_alias,
-        )
-        evidence = self._evidence_of(exposures, p["evaluation_scheme"])
+        scored = pain.score_rows([self._reach_row(x) for x in exposures], p, db_alias=self.db_alias)
         opened = self._opened_at(ids)
         held, held_cites, held_retired, held_edges = self._held(ids)
 
@@ -251,10 +248,6 @@ class StackarmorEvalCollector(CollectorBase):
         for x, (row, provenance) in zip(exposures, scored, strict=True):
             defaults = self._defaults(provenance, policies)
             fields = {
-                "likely_exploitable": row["lev"],
-                # Sent, as null: the method does not compute reachability, and a value another writer left must not
-                # stay behind this evaluation for the base to read (an omitted field keeps its stored value).
-                "internet_reachable": None,
                 "pain": row["pain"],
                 "evaluator": EVALUATOR,
                 "rationale": rationale(row, provenance, p, configuration),
@@ -263,14 +256,13 @@ class StackarmorEvalCollector(CollectorBase):
                 "run_configuration_id": configuration["id"],
                 "run_configuration_version": configuration["version"],
             }
-            cites = self._cites(provenance, evidence.get(x["exposure_id"], {}))
-            for factor in ("pain", "likely_exploitable"):
-                if not any(factor in fs for fs in cites.values()) and factor not in defaults:
-                    # Every value the method sets is backed (req-fedramp-20x-vdr-method-3); a gap is a defect here.
-                    report.error(
-                        _SITE_UNBACKED, "UNBACKED_VALUE", f"No input backs {factor} of one exposure; nothing was submitted."
-                    )
-                    raise StackarmorEvalCollectorError(f"No input backs {factor}.")
+            cites = self._cites(provenance)
+            if not cites and FACTOR not in defaults:
+                # Every value the method sets is backed (req-fedramp-20x-vdr-method-3); a gap is a defect here.
+                report.error(
+                    _SITE_UNBACKED, "UNBACKED_VALUE", f"No input backs {FACTOR} of one exposure; nothing was submitted."
+                )
+                raise StackarmorEvalCollectorError(f"No input backs {FACTOR}.")
             key = exposure_key_of(x)
             current = held.get(key)
             if current is not None and self._unchanged(
@@ -385,22 +377,6 @@ class StackarmorEvalCollector(CollectorBase):
             "programs": list(x.get("programs") or []),
         }
 
-    def _evidence_of(self, exposures: list[dict[str, Any]], scheme: str) -> dict[str, dict[str, set[str]]]:
-        """`{exposure id: {factor: evidence ids}}`: the evidence behind a person's backed factor on the exposure's
-        evaluation of ``scheme`` (`max` by default), the evidence its finding also cites (`req-fedramp-20x-vdr-effective-6`).
-
-        The evaluation itself is not cited: it is a judgement, the evidence is the input, and the base's evaluation
-        accepts no inbound edge.
-        """
-        finding_of = {x["exposure_id"]: x.get("finding_id") for x in exposures}
-        out: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
-        # The same read as the Search's row uses to name its LEV evidence (`rulings.person_evidence`).
-        for exposure, by_evaluation in person_evidence(finding_of, scheme, db_alias=self.db_alias).items():
-            for factors in by_evaluation.values():
-                for factor, proofs in factors.items():
-                    out[exposure][factor].update(proofs)
-        return out
-
     def _opened_at(self, exposure_ids: list[str]) -> dict[str, datetime.datetime | None]:
         """When each exposure was minted or last reopened; a judgement made before it backs nothing (-method-3)."""
         if not exposure_ids:
@@ -444,35 +420,20 @@ class StackarmorEvalCollector(CollectorBase):
     # --- the result ----------------------------------------------------------------------------------------------------
 
     @staticmethod
-    def _cites(provenance: dict[str, Any], evidence: dict[str, set[str]]) -> dict[str, frozenset[str]]:
-        """``{input entity id: the factors it backs}``: one ``CITES_INPUT`` edge each (`req-stackarmor-vdr-method-writer-4`)."""
-        pairs: set[Cite] = set()
-        vuln = provenance["vuln"]
-        pairs.update((target, "pain") for target in provenance["inputs"])
-        if vuln:
-            pairs.add((vuln, "pain"))  # its CVSS vector is the impact
-        basis = provenance["lev_basis"]
-        if basis == "evidence":
-            pairs.update((proof, "likely_exploitable") for proof in evidence.get("likely_exploitable", ()))
-        else:
-            if vuln:
-                pairs.add((vuln, "likely_exploitable"))  # its KEV and EPSS
-            if basis in ("epss", "observed") and provenance["irv_backed"]:
-                # The backed reachability chose the EPSS threshold.
-                pairs.update((proof, "likely_exploitable") for proof in evidence.get("internet_reachable", ()))
-        out: dict[str, set[str]] = defaultdict(set)
-        for target, factor in pairs:
-            out[target].add(factor)
-        return {target: frozenset(factors) for target, factors in out.items()}
+    def _cites(provenance: dict[str, Any]) -> dict[str, frozenset[str]]:
+        """``{input entity id: {"pain"}}``: one ``CITES_INPUT`` edge per input (`req-stackarmor-vdr-method-writer-4`): the
+        stamps and archetypes read, and the vulnerability, whose CVSS vector is the impact."""
+        targets = set(provenance["inputs"])
+        if provenance["vuln"]:
+            targets.add(provenance["vuln"])
+        return {target: frozenset({FACTOR}) for target in targets}
 
     @staticmethod
     def _defaults(provenance: dict[str, Any], policies: dict[str, str]) -> dict[str, list[str]]:
-        """``{factor: [documented default name, ...]}``: what goes in ``method_defaults`` (`-method-writer-5`)."""
+        """``{"pain": [documented default name, ...]}``: what goes in ``method_defaults`` (`-method-writer-5`)."""
         out: dict[str, list[str]] = {}
         if provenance["defaults"]:
-            out["pain"] = sorted(provenance["defaults"])
-        if provenance["lev_default"]:
-            out["likely_exploitable"] = [provenance["lev_default"]]
+            out[FACTOR] = sorted(provenance["defaults"])
         unknown = sorted({name for names in out.values() for name in names} - set(policies))
         if unknown:  # a name with no seeded record would back nothing in the base (fail closed); a defect here
             raise StackarmorEvalCollectorError(f"undocumented default(s) {', '.join(unknown)}")
@@ -699,8 +660,7 @@ def parameters_text(p: dict[str, Any], configuration: dict[str, Any]) -> str:
         f"Config {configuration['id']} rev {configuration['history_id']} v{configuration['version']}: "
         f"impact N/L/H {_n(iw['none'])}/{_n(iw['low'])}/{_n(iw['high'])}, "
         f"requirement L/M/H {_n(rw['low'])}/{_n(rw['medium'])}/{_n(rw['high'])}, "
-        f"u1 {_n(p['u1'])}, u2 {_n(p['u2'])}, theta3 {_n(p['theta3'])}, "
-        f"EPSS IRV/non-IRV {_n(p['epss_irv'])}/{_n(p['epss_non_irv'])}, m default {p['multi_agency']}, "
+        f"u1 {_n(p['u1'])}, u2 {_n(p['u2'])}, theta3 {_n(p['theta3'])}, m default {p['multi_agency']}, "
         f"class {p['fedramp_class']}."
     )
 
@@ -708,17 +668,9 @@ def parameters_text(p: dict[str, Any], configuration: dict[str, Any]) -> str:
 def rationale(row: dict[str, Any], provenance: dict[str, Any], p: dict[str, Any], configuration: dict[str, Any]) -> str:
     """A short human-readable why: the inputs and intermediates a reviewer needs to redo the level by hand, and the
     configuration revision and parameters they were computed with."""
-    lev = {
-        "evidence": "an evidence-backed factor",
-        "kev": "KEV",
-        "epss": "EPSS at or above the threshold",
-        "unobserved": "an unobserved KEV or EPSS (the method's default)",
-        "observed": "KEV and EPSS both below",
-    }[provenance["lev_basis"]]
     return (
         f"stackArmor {row['pain']}: impact C/I/A {row['c']}/{row['i']}/{row['a']} ({row['impact_source']}); "
         f"requirements CR/IR/AR {row['cr']}/{row['ir']}/{row['ar']} ({row['profile_source']}); "
         f"U {row['u']}, S {row['s']}, {row['word']}; m {row['m']} ({row['multi_agency_source']}). "
-        f"Likely exploitable {'yes' if row['lev'] else 'no'}, from {lev}. Uncapped: the intended-use ceiling is not applied. "
-        + parameters_text(p, configuration)
+        "Uncapped: the intended-use ceiling is not applied. " + parameters_text(p, configuration)
     )

@@ -18,7 +18,7 @@ import tap_plugin.computing_core.models as computing  # noqa: F401 - trigger mod
 import tap_plugin.fedramp_20x_vdr as base_package
 import tap_plugin.fedramp_20x_vdr.models as vdr
 import tap_plugin.stackarmor_vdr.models as sa
-from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors
+from tap_plugin.fedramp_20x_vdr.evaluations import backed_factors, backed_pain
 from tap_plugin.fedramp_20x_vdr.methods import registered_method
 from tap_plugin.stackarmor_vdr.collectors.stackarmor_eval import collector as writer
 from tap_plugin.stackarmor_vdr.searches import pain
@@ -29,7 +29,20 @@ from tap_grid.gryphon import read_scope
 from tap_grid.models import Entity
 from tap_grid.services import create_edge, create_node, patch_node
 
-from .test_pain_search import FINDING, HOST_EDGE, VULN, C, Estate, VmEstate, _edge, _node, _program, one
+from .test_pain_search import (
+    ANALYZES_EXPOSURE,
+    FINDING,
+    HOST_EDGE,
+    VULN,
+    C,
+    Estate,
+    VmEstate,
+    _edge,
+    _node,
+    _program,
+    one,
+    record,
+)
 from tap_plugin.stackarmor_vdr.tests._report import entries, summary_of
 
 PACKAGE = Path(pain.__file__).parents[1]
@@ -117,7 +130,6 @@ def second_container(estate: Estate, name: str = "c2") -> Entity:
 
 class TestOnePerOpenExposure:
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-1")
-    @pytest.mark.spec("req-stackarmor-vdr-method-writer-3")
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-16")
     def test_one_exposure_gets_one_stackarmor_evaluation(self, collectors: Any) -> None:
         estate = Estate(kev=True)
@@ -134,9 +146,11 @@ class TestOnePerOpenExposure:
         assert json.loads(exposure.component_ref)["type"] == "computing_core__package"
         assert (evaluation.scheme, evaluation.evaluator) == ("stackarmor", "stackarmor_vdr")
         assert evaluation.evaluated_at is not None
-        assert evaluation.internet_reachable is None  # the method reads reachability, it does not compute it
-        assert (evaluation.pain, evaluation.likely_exploitable) == ("N4", True)
+        # PAIN only (Q201a): the evaluation has no likely_exploitable or internet_reachable (Q200, Q202c).
+        assert not hasattr(evaluation, "likely_exploitable") and not hasattr(evaluation, "internet_reachable")
+        assert evaluation.pain == "N4"
         assert evaluation.rationale.startswith("stackArmor N4: impact C/I/A high/high/high (vector)")
+        assert "xploitable" not in evaluation.rationale
         edges = read_scope.edge_relation(read_scope.DEFAULT_SCOPE, db_alias="default").filter(edge_type=EVALUATES)
         assert list(edges.filter(from_entity_id=evaluation.entity_id).values_list("to_entity_id", flat=True)) == [
             exposure.entity_id
@@ -190,23 +204,6 @@ class TestOnePerOpenExposure:
         collectors.evaluate()
         assert Entity.objects.get(pk=evaluation.entity_id).version == version
 
-    @pytest.mark.spec("req-stackarmor-vdr-method-writer-3")
-    def test_a_stale_internet_reachable_is_cleared_and_the_writer_then_converges(self, collectors: Any) -> None:
-        """coalfire-method's repair gap: the method computes no reachability, so it sends null rather than omitting it.
-
-        Omitted, a value another writer left stayed on the evaluation, the base read it as backed, and every run
-        re-sent the evaluation without ever clearing it.
-        """
-        Estate()
-        collectors.expose()
-        collectors.evaluate()
-        evaluation = only()
-        # Another writer's value, left directly on the row (a service patch would also re-validate other columns).
-        vdr.VdrEvaluation.objects.filter(pk=evaluation.pk).update(internet_reachable=True)
-        collectors.evaluate()
-        assert vdr.VdrEvaluation.objects.get(pk=evaluation.pk).internet_reachable is None
-        assert "No changes" in summary_of(collectors.evaluate())
-
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-2")
     def test_the_result_is_the_searchs_row(self, collectors: Any) -> None:
         estate = Estate(kev=False, epss=0.3)
@@ -223,7 +220,7 @@ class TestOnePerOpenExposure:
             ).values_list("to_entity_id", flat=True)
             by_exposure[str(x)] = e
         for exposure_id, row in rows.items():
-            assert (by_exposure[exposure_id].pain, by_exposure[exposure_id].likely_exploitable) == (row["pain"], row["lev"])
+            assert by_exposure[exposure_id].pain == row["pain"]
 
 
 class TestCitations:
@@ -238,17 +235,18 @@ class TestCitations:
             ("stackarmor_vdr__asset_profile", "pain"),
             ("stackarmor_vdr__archetype", "pain"),
             (VULN, "pain"),
-            (VULN, "likely_exploitable"),
         }
-        # One edge per input: the vulnerability, which backs both factors, is cited once (George, Q162c).
+        # One edge per input, each listing `pain`, the one factor (George, Q162c; Q201a).
         assert input_edges(evaluation) == [
-            ("compliance_core__compliance_vulnerability", ["likely_exploitable", "pain"]),
+            ("compliance_core__compliance_vulnerability", ["pain"]),
             ("stackarmor_vdr__archetype", ["pain"]),
             ("stackarmor_vdr__asset_profile", ["pain"]),
         ]
         (exposure_id,) = exposure_ids()
+        assert backed_pain([exposure_id], scheme="stackarmor") == {exposure_id: "N4"}
+        # The flags are the analysis resolutions, not the method's: with no record they are None (worst case).
         assert backed_factors([exposure_id], scheme="stackarmor") == {
-            exposure_id: {"likely_exploitable": True, "internet_reachable": None, "pain": "N4"}
+            exposure_id: {"likely_exploitable": None, "internet_reachable": None, "pain": "N4"}
         }
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-5")
@@ -275,45 +273,13 @@ class TestCitations:
         assert ("unclassified_is_high", "pain") in cites(evaluation)
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-5")
-    def test_a_missing_vector_and_unobserved_kev_cite_their_defaults(self, collectors: Any) -> None:
+    def test_a_missing_vector_names_its_default_and_unobserved_kev_names_none(self, collectors: Any) -> None:
         Estate(vector=None, kev=None, epss=None).stamp(archetype="app_tier", multi_agency=1)
         collectors.expose()
         collectors.evaluate()
         evaluation = only()
-        assert evaluation.likely_exploitable is True
-        assert ("missing_vector_is_high", "pain") in cites(evaluation)
-        assert ("unobserved_is_likely_exploitable", "likely_exploitable") in cites(evaluation)
+        assert evaluation.method_defaults == {"pain": ["missing_vector_is_high"]}  # KEV and EPSS are not its inputs
         assert "unclassified_is_high" not in policies(evaluation)
-
-
-    @pytest.mark.spec("req-stackarmor-vdr-method-writer-4")
-    def test_an_evidence_override_cites_the_evidence(self, collectors: Any) -> None:
-        estate = Estate(kev=True)
-        estate.stamp(archetype="app_tier", multi_agency=1)
-        collectors.expose()
-        (exposure,) = vdr.VdrExposure.objects.live()
-        person = create_node(
-            vdr.VdrEvaluation.ENTITY_TYPE,
-            {
-                **{f: getattr(exposure, f) for f in KEY},
-                "scheme": "max",
-                "likely_exploitable": False,
-                "evaluator": "a.reviewer",
-                "evaluated_at": datetime.datetime.now(datetime.UTC).isoformat(),
-            },
-        )
-        assert person.success, person.errors
-        evaluated = Entity.objects.get(pk=person.entity_id)
-        create_edge(evaluated, Entity.objects.get(pk=exposure.entity_id), EVALUATES)
-        proof = _node("compliance_core__compliance_evidence", {"source": "t", "source_key": "p1", "name": "p1", "kind": "screenshot"})
-        create_edge(evaluated, proof, "CITES_FACTOR_EVIDENCE__fedramp_20x_vdr", {"factor": "likely_exploitable", "basis": "code_not_reachable"})
-        create_edge(estate.finding, proof, "CITES_COMPLIANCE_EVIDENCE__compliance_core", {"support_kind": "informational"})
-        collectors.evaluate()
-        evaluation = only()
-        assert evaluation.likely_exploitable is False  # the person's evidence overrides KEV (`req-stackarmor-vdr-exposure-3`)
-        assert {c for c in cites(evaluation) if c[1] == "likely_exploitable"} == {
-            ("compliance_core__compliance_evidence", "likely_exploitable"),
-        }
 
 
 class TestChanges:
@@ -336,6 +302,21 @@ class TestChanges:
         assert not any(i.get("message_code") == "BATCH_SUBMITTED" for i in entries(job, "info"))
         assert grid() == before
 
+    @pytest.mark.spec("req-stackarmor-vdr-method-writer-6")
+    def test_an_analysis_record_changes_nothing_the_method_writes(self, collectors: Any) -> None:
+        """Likely exploitability and reachability are the base's records, not the method's inputs (Q201a): a person's
+        `false` on both leaves the evaluation as it is, and the next run sends nothing."""
+        Estate(kev=True).stamp(archetype="app_tier")
+        collectors.expose()
+        collectors.evaluate()
+        version = Entity.objects.get(pk=only().entity_id).version
+        (exposure,) = vdr.VdrExposure.objects.live()
+        target = Entity.objects.get(pk=exposure.entity_id)
+        record("exploitability", target, ANALYZES_EXPOSURE, analyzer="person:alice", value=False)
+        record("reachability", target, ANALYZES_EXPOSURE, analyzer="person:alice", value=False)
+        assert "No changes" in summary_of(collectors.evaluate())
+        assert Entity.objects.get(pk=only().entity_id).version == version
+
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-7")
     def test_a_changed_result_is_re_sent_and_a_stale_citation_removed(self, collectors: Any) -> None:
         estate = Estate(kev=True)
@@ -357,14 +338,13 @@ class TestChanges:
         assert again["f1"].evaluated_at > first["f1"].evaluated_at
         assert ("unclassified_is_high", "pain") not in cites(again["f1"])
         assert ("stackarmor_vdr__asset_profile", "pain") in cites(again["f1"])
-        assert again["f9"].likely_exploitable is True and untouched != Entity.objects.get(pk=again["f9"].entity_id).version
+        assert again["f9"].pain == "N4" and untouched != Entity.objects.get(pk=again["f9"].entity_id).version
 
-        # Now only f9's vulnerability changes back: f1 is not sent.
-        f1_version = Entity.objects.get(pk=again["f1"].entity_id).version
+        # Now only f9's KEV changes back: KEV is not the method's input (Q201a), so nothing is sent.
+        versions = {e.finding_source_key: Entity.objects.get(pk=e.entity_id).version for e in evaluations()}
         patch_node(other_vuln.pk, {"kev": False})
-        collectors.evaluate()
-        assert Entity.objects.get(pk=again["f1"].entity_id).version == f1_version
-        assert {e.finding_source_key: e for e in evaluations()}["f9"].likely_exploitable is False
+        assert "No changes" in summary_of(collectors.evaluate())
+        assert {e.finding_source_key: Entity.objects.get(pk=e.entity_id).version for e in evaluations()} == versions
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-8")
     def test_an_exposure_opened_after_the_evaluation_is_evaluated_again(self, collectors: Any) -> None:
@@ -408,7 +388,9 @@ class TestBoundaries:
         method = registered_method("stackarmor")
         assert method is not None
         assert (method.evaluator, method.collector) == ("stackarmor_vdr", ("stackarmor_vdr", "stackarmor_eval"))
-        assert method.accepts_evidence is False
+        assert not hasattr(method, "accepts_evidence")  # removed with fedramp_20x_vdr 0.6.0
+        assert method.documented_defaults == tuple(sorted(writer.POLICY_NAMES))
+        assert len(writer.POLICY_NAMES) == 3
         assert collector_registry.get("stackarmor_vdr:stackarmor_eval") is writer.StackarmorEvalCollector
         assert check_declaration(writer.StackarmorEvalCollector).configurable
 
@@ -458,12 +440,10 @@ class TestColumnsNotEdges:
         for evaluation in got:
             assert evaluation.method_defaults == {
                 "pain": ["missing_vector_is_high", "unclassified_is_high", "unstated_agency_flag_is_one"],
-                "likely_exploitable": ["unobserved_is_likely_exploitable"],
             }
             assert (str(evaluation.run_configuration_id), evaluation.run_configuration_version) == (str(config.entity_id), version)
-        # Resting on defaults alone, every factor still reads as backed.
-        backed = backed_factors(exposure_ids(), scheme="stackarmor")
-        assert all(b["pain"] == "N5" and b["likely_exploitable"] is True for b in backed.values())
+        # Resting on defaults alone, PAIN still reads as backed.
+        assert set(backed_pain(exposure_ids(), scheme="stackarmor").values()) == {"N5"}
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-4")
     def test_each_input_is_cited_once_with_its_factors(self, collectors: Any) -> None:
@@ -472,7 +452,7 @@ class TestColumnsNotEdges:
         collectors.evaluate()
         edges = input_edges(only())
         assert len(edges) == len({label for label, _ in edges})  # one edge per input
-        assert (VULN, ["likely_exploitable", "pain"]) in edges
+        assert (VULN, ["pain"]) in edges
 
     @pytest.mark.spec("req-stackarmor-vdr-method-writer-15")
     def test_an_evaluation_in_the_old_shape_is_rewritten_once_and_its_old_edges_deleted(self, collectors: Any) -> None:
