@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.10.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.11...v0.10.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* PAIN only; LEV and IRV from fedramp_20x_vdr's analysis records
+* **spec:** stackarmor becomes a PAIN-only method (Q200, Q201, Q202)
+
+### Features
+
+* PAIN only; LEV and IRV from fedramp_20x_vdr's analysis records ([194207d](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/194207d0e0e8c6f222a3c32d37f3857334f4fb7c))
+
+
+### Bug Fixes
+
+* pin the CI record to fedramp_20x_vdr v0.6.0 ([c6db9dc](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/c6db9dcc72123a2974cff55a40dafc8f30804046))
+
+
+### Documentation
+
+* **spec:** stackarmor becomes a PAIN-only method (Q200, Q201, Q202) ([fe20460](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/fe20460df9154c4c1ea0af6179179e252c4605c0))
+
 ## [0.9.11](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.10...v0.9.11) (2026-12-17)
 
 
