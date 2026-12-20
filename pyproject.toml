@@ -22,11 +22,14 @@ dynamic = ["version"]
 # Floors equal the CI pins (Q187b), 2026-12-17: fedramp_20x_vdr 0.5.16 (open_exposure_rows' members, which map a source
 # exposure's reach rows to it), compliance_core 0.9.9 (the floor of that fedramp_20x_vdr) and computing_core 0.16.2.
 # Floor fedramp_20x_vdr 0.6.0 (Q201a, Q202): its analysis resolutions give LEV and IRV, its evaluation carries PAIN only and
-# register_method takes no accepts_evidence; ceiling <0.7, its next breaking minor. The CI record pins v0.6.0.
+# register_method takes no accepts_evidence. The CI record pinned v0.6.0.
+# Floor fedramp_20x_vdr 0.7.0: report host grouping; the functions imported here changed only by adding keyword arguments
+# with defaults. Ceiling <0.8, its next breaking minor. Floors compliance_core 0.9.10 and computing_core 0.16.4, the floors
+# of that fedramp_20x_vdr. The CI record pins all three (Q187b).
 dependencies = [
-    "fedramp-20x-vdr-tap>=0.6.0,<0.7",
-    "computing-core-tap>=0.16.2,<0.17",
-    "compliance-core-tap>=0.9.9,<0.10",
+    "fedramp-20x-vdr-tap>=0.7.0,<0.8",
+    "computing-core-tap>=0.16.4,<0.17",
+    "compliance-core-tap>=0.9.10,<0.10",
     "nh3>=0.3.7",
 ]
 

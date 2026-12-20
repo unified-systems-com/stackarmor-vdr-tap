@@ -607,15 +607,15 @@ class TestSurface:
     @pytest.mark.spec("req-stackarmor-vdr-search-8")
     def test_the_manifest_and_ci_record_pin_the_floors(self) -> None:
         manifest = (PACKAGE / "tap-plugin.toml").read_text(encoding="utf-8")
-        # fedramp_20x_vdr 0.6.0: the analysis resolutions and the PAIN-only method shape (Q201a); the CI record pins it.
-        for slug, floor in (("fedramp_20x_vdr", "0.6.0"), ("computing_core", "0.16.2"), ("compliance_core", "0.9.9")):
+        # fedramp_20x_vdr 0.7.0: report host grouping, on the 0.6.0 analysis resolutions and PAIN-only shape (Q201a); the CI record pins it.
+        for slug, floor in (("fedramp_20x_vdr", "0.7.0"), ("computing_core", "0.16.4"), ("compliance_core", "0.9.10")):
             assert f'slug = "{slug}", min_version = "{floor}"' in manifest
         ci = json.loads((PACKAGE / "boot" / "ci.boot.json").read_text(encoding="utf-8"))
         revs = {p["slug"]: p["source"]["rev"] for p in ci["install"]["plugins"]}
         assert (revs["fedramp_20x_vdr"], revs["computing_core"], revs["compliance_core"]) == (
-            "v0.6.0",  # the analysis resolutions and the PAIN-only evaluation; floors equal the pins (Q187b)
-            "v0.16.2",
-            "v0.9.9",  # the floor of fedramp_20x_vdr v0.6.0; v0.9.6 added the status the withdrawn guard writes
+            "v0.7.0",  # report host grouping; floors equal the pins (Q187b)
+            "v0.16.4",  # the floor of fedramp_20x_vdr v0.7.0
+            "v0.9.10",  # the floor of fedramp_20x_vdr v0.7.0; v0.9.6 added the status the withdrawn guard writes
         )
 
 
