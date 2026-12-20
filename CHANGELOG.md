@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.10.0...v0.10.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* floor fedramp_20x_vdr at v0.7.0 for report host grouping ([a34f57b](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/a34f57bae2e7aab4fc28dc3f6e389a10396f05fc))
+* floor fedramp_20x_vdr at v0.7.0 for report host grouping ([bc67cc4](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/bc67cc48cbff15ef34dcaa88df23aa140a87cf28))
+
 ## [0.10.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.9.11...v0.10.0) (2026-12-18)
 
 
