@@ -1,6 +1,6 @@
 manifest_version = "0"
 plugin_version = "0.10.1" # x-release-please-version
-requires_tap = ">=0.8.0"  # fleet floor (tap#1760); first floored at 0.6.4 for the core run report (Q108/Q113): emit/run(ctx) and ctx.report
+requires_tap = ">=0.9.0"  # fleet floor (tap#1760); first floored at 0.6.4 for the core run report (Q108/Q113): emit/run(ctx) and ctx.report
 slug = "stackarmor_vdr"
 name = "StackArmor VDR"
 description = "The stackArmor deterministic, CVSS-environmental PAIN method for FedRAMP VDR: a finding's N-level and deadline from its CVSS impact, its asset's requirements and its exposure."
@@ -47,4 +47,4 @@ stackarmor-finding = "tap_plugin.stackarmor_vdr.searches.finding.stackarmor_find
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in — depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "c0d4c102f2c96e662925416bd4b639be1bcfc3ba15c57ec54ac00d2047991cee"
+sha256 = "a177f933a3c6875ed29390f5b8fdc39aaee3fd6008fea81306456ef7ddffe97b"
