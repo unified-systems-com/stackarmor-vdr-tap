@@ -29,7 +29,9 @@ class Collectors:
     def configure(settings: dict[str, Any], name: str = "stackarmor") -> Any:
         from tap_cares.services.run_configuration import create_run_configuration
 
-        return create_run_configuration(component=WRITER, name=name, settings=settings)
+        return create_run_configuration(
+            component=WRITER, name=name, settings=settings, reconcile_authority=False, reconcile_budget=0
+        )
 
     @staticmethod
     def reconfigure(configuration: Any, settings: dict[str, Any]) -> Any:

@@ -5,8 +5,9 @@
     "secret_key": "environment",
     "note": "Development and CI: TAP_GRID_ID and SECRET_KEY come from the environment, and no initializer runs (tap#1731)."
   },
-  "description": "stackarmor_vdr CI record (req-boot-bootstrap-ci-record, tap#365) — the stack this plugin's own tests run in, and the one claim per-plugin CI is allowed to make: that stackarmor_vdr is correct against the dependencies it DECLARES and nothing else. Install set is exactly the depends_on closure (fedramp_20x_vdr v0.7.0, compliance_core v0.9.10 and computing_core v0.16.4, each its latest release; compliance_core v0.9.6 was the first with the withdrawn finding status the CI stack writes, and computing_core v0.16.1 the first that keys packages by distro) plus stackarmor_vdr itself, pinned at the placeholder v0.0.0 until its first release; the consumer flips the self entry to editable so the CHECKOUT under test runs. Population seeds the dependencies' own GRIFT (the timeframe rows the deadline reads) and stackarmor_vdr's. DELIBERATELY EXCLUDED: every other plugin, all credentials, and any population step that reaches the network.",
+  "description": "stackarmor_vdr CI record (req-boot-bootstrap-ci-record, tap#365) — the stack this plugin's own tests run in, and the one claim per-plugin CI is allowed to make: that stackarmor_vdr is correct against the dependencies it DECLARES and nothing else. Install set is exactly the depends_on closure (fedramp_20x_vdr v0.9.2, compliance_core v0.10.0 and computing_core v0.18.0, each its release on tap 0.10 (tap#1760), fetched because install.offline is false; compliance_core v0.9.6 was the first with the withdrawn finding status the CI stack writes, and computing_core v0.16.1 the first that keys packages by distro) plus stackarmor_vdr itself, pinned at the placeholder v0.0.0 until its first release; the consumer flips the self entry to editable so the CHECKOUT under test runs. Population seeds the dependencies' own GRIFT (the timeframe rows the deadline reads) and stackarmor_vdr's. DELIBERATELY EXCLUDED: every other plugin, all credentials, and any population step that reaches the network.",
   "install": {
+    "offline": false,
     "plugins": [
       {
         "slug": "compliance_core",
@@ -14,8 +15,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/compliance-core-tap",
-          "rev": "v0.9.10",
-          "commit": "2c9d58abe344577b0c50f9d4058258207943791e"
+          "rev": "v0.10.0",
+          "commit": "813b70b7e689451ef3a92f52ee070884f4254a35"
         }
       },
       {
@@ -24,8 +25,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/computing-core-tap",
-          "rev": "v0.16.4",
-          "commit": "868c90eac8454e69ef581cc2bd13a591c95d99a6"
+          "rev": "v0.18.0",
+          "commit": "66f81fe532b991ac6ebaa2c79b1322156a923574"
         }
       },
       {
@@ -34,8 +35,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/fedramp-20x-vdr-tap",
-          "rev": "v0.7.0",
-          "commit": "9869175bc5b5b3098b21ca404b4e5c2d1d59e532"
+          "rev": "v0.9.2",
+          "commit": "8f210f20d0977724c85b208cbe2eafd98d190330"
         }
       },
       {
