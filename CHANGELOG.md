@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.11.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.10.1...v0.11.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* needs tap 0.10.0-rc.1 or later and a fresh grid.
+
+### Bug Fixes
+
+* run on tap 0.10 ([25a0ab2](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/25a0ab22b17934e2806d9f9ed87c4709bd45b253))
+
 ## [0.10.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.10.0...v0.10.1) (2026-12-20)
 
 
