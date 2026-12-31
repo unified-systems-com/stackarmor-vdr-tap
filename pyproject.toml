@@ -26,10 +26,12 @@ dynamic = ["version"]
 # Floor fedramp_20x_vdr 0.7.0: report host grouping; the functions imported here changed only by adding keyword arguments
 # with defaults. Ceiling <0.8, its next breaking minor. Floors compliance_core 0.9.10 and computing_core 0.16.4, the floors
 # of that fedramp_20x_vdr. The CI record pins all three (Q187b).
+# tap 0.10 (tap#1760): floors fedramp_20x_vdr 0.9.2 (ceiling <0.10), computing_core 0.18.0 (ceiling <0.19) and
+# compliance_core 0.10.0 (ceiling <0.11), each its release on tap 0.10 and each pinned by the CI record.
 dependencies = [
-    "fedramp-20x-vdr-tap>=0.7.0,<0.8",
-    "computing-core-tap>=0.16.4,<0.17",
-    "compliance-core-tap>=0.9.10,<0.10",
+    "fedramp-20x-vdr-tap>=0.9.2,<0.10",
+    "computing-core-tap>=0.18.0,<0.19",
+    "compliance-core-tap>=0.10.0,<0.11",
     "nh3>=0.3.7",
 ]
 
