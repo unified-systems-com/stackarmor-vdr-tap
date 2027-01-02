@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.1](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.11.0...v0.11.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* require tap 0.10.0 ([abf1ed4](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/abf1ed41e2074b661c21c726083b57f27d46128a))
+* require tap 0.10.0 ([25b4f60](https://github.com/unified-systems-com/stackarmor-vdr-tap/commit/25b4f604231ff13c2b9402ce6ee2f593407c7f18))
+
 ## [0.11.0](https://github.com/unified-systems-com/stackarmor-vdr-tap/compare/v0.10.1...v0.11.0) (2026-12-31)
 
 
